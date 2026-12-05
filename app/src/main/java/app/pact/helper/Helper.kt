@@ -112,6 +112,7 @@ object Helper {
         if (isRunning(context)) return "running"
         val why = when {
             BankMode.isActive(context) -> "waiting: payment mode is on"
+            app.pact.enforce.KillSwitch.isOn(context) -> "waiting: kill switch is on"
             !isPaired(context) -> "not paired: run pact-unlock pair from the Mac"
             !onWifi(context) -> "waiting for Wi-Fi"
             else -> null

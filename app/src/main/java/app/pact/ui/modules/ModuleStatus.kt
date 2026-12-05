@@ -4,6 +4,7 @@ import android.content.Context
 import android.provider.Settings
 import app.pact.PactApp
 import app.pact.enforce.BankMode
+import app.pact.enforce.KillSwitch
 import app.pact.enforce.PactAdmin
 import app.pact.helper.Helper
 import app.pact.hotspot.Relay
@@ -19,7 +20,10 @@ data class ModuleStatus(val tone: Tone, val lead: String, val rest: String = "")
 data class ModulesSnapshot(
     val screenMs: Long = 0L,
     val status: Map<Module, ModuleStatus> = emptyMap(),
+    val kill: KillState = KillState(),
 )
+
+data class KillState(val on: Boolean = false, val off: List<String> = emptyList())
 
 object ModuleStatuses {
     fun snapshot(app: PactApp): ModulesSnapshot {
@@ -30,7 +34,8 @@ object ModuleStatuses {
             if (!app.modules.isOn(m)) ModuleStatus(Tone.OFF, "Off", offNote(m)) else runCatching { on(app, m, screenMs) }
                 .getOrElse { ModuleStatus(Tone.WATCH, "On", it.message.orEmpty()) }
         }
-        return ModulesSnapshot(screenMs, status)
+        val kill = KillState(KillSwitch.isOn(app), KillSwitch.switchedOff(app))
+        return ModulesSnapshot(screenMs, status, kill)
     }
 
     private fun offNote(m: Module) = when (m) {
@@ -64,11 +69,10 @@ object ModuleStatuses {
             }
         }
         Module.PROTECTION -> {
-            val left = app.lock.remainingMs()
             when {
-                left > 0L -> ModuleStatus(Tone.WATCH, "Unlocked", "for ${left / 60_000L + 1} min")
-                !PactAdmin.isActive(app) -> ModuleStatus(Tone.WATCH, "Locked", "· device admin off")
-                else -> ModuleStatus(Tone.GOOD, "Locked", "· can't be uninstalled")
+                !accessibilityOn(app) -> ModuleStatus(Tone.BAD, "Accessibility off")
+                !PactAdmin.isActive(app) -> ModuleStatus(Tone.WATCH, "On", "· uninstall allowed")
+                else -> ModuleStatus(Tone.GOOD, "On", "· can't be uninstalled")
             }
         }
         Module.HELPER -> when {

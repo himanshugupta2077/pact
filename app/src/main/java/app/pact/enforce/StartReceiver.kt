@@ -11,7 +11,7 @@ import app.pact.PactApp
  */
 class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        SecureSettings.ensureAccessibility(context)
+        if (!KillSwitch.isOn(context)) SecureSettings.ensureAccessibility(context)
         (context.applicationContext as? PactApp)?.modules
     }
 }

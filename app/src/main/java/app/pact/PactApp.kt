@@ -20,6 +20,7 @@ import app.pact.data.PopupExclusionStore
 import app.pact.data.RuleRepository
 import app.pact.data.UsageRepository
 import app.pact.enforce.BankMode
+import app.pact.enforce.KillSwitch
 import app.pact.enforce.MediaSilencer
 import app.pact.enforce.SecureSettings
 import app.pact.engine.RuleEngine
@@ -181,10 +182,10 @@ open class PactApp : Application() {
     /** Puts back what a person could switch off to get around Pact. */
     @Synchronized
     fun holdSettings() {
-        if (!BankMode.isActive(this) && SecureSettings.ensureAccessibility(this)) {
+        if (!BankMode.isActive(this) && !KillSwitch.isOn(this) && SecureSettings.ensureAccessibility(this)) {
             Log.i("Pact", "accessibility service was off; turned it back on")
         }
-        if (lock.isUnlocked() || !modules.isOn(Module.PROTECTION)) return
+        if (!modules.isOn(Module.PROTECTION) || KillSwitch.isOn(this)) return
         // Guards the limits against on-phone adb. Pact's own helper start is let through.
         if (modules.isOn(Module.LIMITS) && !Helper.starting && SecureSettings.disableWirelessDebugging(this)) {
             Log.i("Pact", "turned wireless debugging off")

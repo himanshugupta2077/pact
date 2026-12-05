@@ -21,6 +21,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.border
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pact.PactApp
+import app.pact.enforce.KillSwitch
 import app.pact.modules.Module
 import app.pact.ui.theme.Amber
 import app.pact.ui.theme.Calm
@@ -72,6 +76,20 @@ class ModulesViewModel(private val app: PactApp) : ViewModel() {
 
     fun reload() {
         viewModelScope.launch(Dispatchers.IO) { _state.value = ModuleStatuses.snapshot(app) }
+    }
+
+    fun engageKill() {
+        viewModelScope.launch(Dispatchers.IO) {
+            KillSwitch.engage(app)
+            _state.value = ModuleStatuses.snapshot(app)
+        }
+    }
+
+    fun releaseKill() {
+        viewModelScope.launch(Dispatchers.IO) {
+            KillSwitch.release(app)
+            _state.value = ModuleStatuses.snapshot(app)
+        }
     }
 
     companion object {
@@ -143,7 +161,8 @@ fun ModulesScreen(
             Text("on the phone today", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         }
 
-        Spacer(Modifier.height(12.dp))
+        KillSwitchCard(state.kill, onEngage = vm::engageKill, onRelease = vm::releaseKill)
+        Spacer(Modifier.height(16.dp))
         Column(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
@@ -164,13 +183,7 @@ fun ModulesScreen(
             }
         }
         Spacer(Modifier.height(16.dp))
-        Text(
-            "Switch modules from the Mac: pact-unlock module <name> on|off",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -215,4 +228,51 @@ fun StatusLine(status: ModuleStatus) {
         color = scheme.onSurfaceVariant,
         maxLines = 1,
     )
+}
+
+/**
+ * Always on the home screen. One tap switches off everything payment apps object to and
+ * keeps it off; the same card turns it all back on.
+ */
+@Composable
+private fun KillSwitchCard(kill: KillState, onEngage: () -> Unit, onRelease: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val on = kill.on
+    Column(
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (on) Calm.copy(alpha = 0.18f) else scheme.surface)
+            .border(1.dp, if (on) Calm else Danger.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+    ) {
+        Text(
+            if (on) "Everything payment apps object to is off" else "Payment app still complaining?",
+            style = MaterialTheme.typography.titleMedium,
+            color = scheme.onBackground,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (on) {
+                (kill.off.ifEmpty { listOf("Nothing was on") }).joinToString(", ") + " stay off until you turn them back on."
+            } else {
+                "Switches off every accessibility service (Pact too), Developer options, USB and wireless debugging and the VPN. They stay off until you turn them back on here."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = if (on) onRelease else onEngage,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (on) Calm else Danger,
+                contentColor = Color.White,
+            ),
+        ) {
+            Text(if (on) "Turn it all back on" else "Switch everything off", color = Color.White)
+        }
+    }
 }

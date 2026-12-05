@@ -1,7 +1,5 @@
 #!/bin/bash
-# Unlock Pact's settings on the phone over USB, or lock them again.
-#   pact-unlock [minutes]   unlock for 15 minutes, or the given number (max 60)
-#   pact-unlock lock        lock now
+# Pact commands from the Mac over USB. Every setting is also edited on the phone itself.
 #   pact-unlock reset-today   start today's counted time over at zero for every app and group
 #   pact-unlock allow-site <site>...   stop blocking sites (youtube.com, instagram.com) in browsers
 #   pact-unlock limits on|off   app and group time limits block apps, or only count time
@@ -33,7 +31,7 @@ case "${1:-15}" in
   helper) action=HELPER_COMMAND; extra=() ;;
   status) action=STATUS; extra=() ;;
   release) action=RELEASE_ADMIN; extra=() ;;
-  *[!0-9]*) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *[!0-9]*) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
   *) action=UNLOCK; extra=(--ei minutes "${1:-15}") ;;
 esac
 

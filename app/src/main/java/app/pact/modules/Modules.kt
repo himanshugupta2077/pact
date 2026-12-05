@@ -13,7 +13,7 @@ enum class Module(val id: String, val title: String, val blurb: String, val defa
     WEBSITES("websites", "Websites", "Closes blocked sites in browsers.", true),
     BLACK_AND_WHITE("black-and-white", "Black and white", "Keeps the screen grey, with color for calls, photos and chosen apps.", true),
     PAYMENT("payment", "Payment mode", "While a payment app is open, switches off what it objects to, then puts it all back.", true),
-    PROTECTION("protection", "Protection", "Keeps Pact running, its pages in Settings closed and its settings locked to the Mac.", true),
+    PROTECTION("protection", "Protection", "Keeps Pact's accessibility service on and stops Pact being uninstalled.", true),
     HELPER("helper", "Helper", "Pact's own shell-level helper, started over wireless debugging. Replaces Shizuku.", true),
     HOTSPOT("hotspot", "Hotspot", "Turns the Wi-Fi hotspot on when the Mac loses internet.", true),
     ;

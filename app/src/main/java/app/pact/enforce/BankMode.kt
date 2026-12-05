@@ -61,7 +61,7 @@ object BankMode {
     /** Called from the accessibility service. Returns true when it switched things off. */
     @Synchronized
     fun enter(context: Context, packageName: String): Boolean {
-        if (!SecureSettings.canWrite(context)) return false
+        if (!SecureSettings.canWrite(context) || KillSwitch.isOn(context)) return false
         val prefs = prefs(context)
         if (prefs.getLong(KEY_STARTED, 0L) > 0L) return false
         val now = System.currentTimeMillis()
@@ -154,6 +154,39 @@ object BankMode {
             usedToday(prefs, now) >= DAILY_BUDGET_MS -> "30 min of payment pause used today"
             else -> null
         }
+    }
+
+    /** The settings payment apps object to, as they are now or as a session saved them. */
+    data class Snapshot(val a11yServices: String, val a11yEnabled: Int, val dev: Int, val adb: Int, val adbWifi: Int) {
+        companion object {
+            fun read(context: Context): Snapshot {
+                val r = context.contentResolver
+                return Snapshot(
+                    Settings.Secure.getString(r, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty(),
+                    Settings.Secure.getInt(r, Settings.Secure.ACCESSIBILITY_ENABLED, 0),
+                    Settings.Global.getInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0),
+                    Settings.Global.getInt(r, Settings.Global.ADB_ENABLED, 0),
+                    Settings.Global.getInt(r, ADB_WIFI_ENABLED, 0),
+                )
+            }
+        }
+    }
+
+    /** Ends a running session without restoring and hands over what it saved (kill switch). */
+    @Synchronized
+    fun abandon(context: Context): Snapshot? {
+        val prefs = prefs(context)
+        if (prefs.getLong(KEY_STARTED, 0L) == 0L) return null
+        val snap = Snapshot(
+            prefs.getString(KEY_A11Y_SERVICES, "").orEmpty(),
+            prefs.getInt(KEY_A11Y_ENABLED, 0),
+            prefs.getInt(KEY_DEV, 0),
+            prefs.getInt(KEY_ADB, 0),
+            prefs.getInt(KEY_ADB_WIFI, 0),
+        )
+        prefs.edit().remove(KEY_STARTED).remove(KEY_PACKAGE).commit()
+        Log.i(TAG, "handed over to the kill switch")
+        return snap
     }
 
     /** Minutes of payment pause used today, for the module page. */
