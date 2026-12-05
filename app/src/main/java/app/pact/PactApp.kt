@@ -45,7 +45,9 @@ open class PactApp : Application() {
     }
     val installed by lazy { InstalledApps(this) }
     val notifications by lazy { NotificationStore(this) }
-    val engine by lazy { RuleEngine(this, usage, installed, exclusions, popups) }
+    val engine by lazy {
+        RuleEngine(this, usage, installed, exclusions, popups).also { it.limitsOn = focus.appLimits.value }
+    }
     val media by lazy { MediaSilencer(this) }
     val focus by lazy { FocusStore(this, lock) }
 
@@ -56,6 +58,9 @@ open class PactApp : Application() {
         instance = this
         usage.exclusions = exclusions
         usage.popups = popups
+        scope.launch {
+            focus.appLimits.collect { engine.limitsOn = it }
+        }
         scope.launch {
             rules.observeAll().collect { engine.replaceRules(it) }
         }
@@ -115,7 +120,8 @@ open class PactApp : Application() {
             Log.i("Pact", "accessibility service was off; turned it back on")
         }
         if (lock.isUnlocked()) return
-        if (SecureSettings.disableWirelessDebugging(this)) Log.i("Pact", "turned wireless debugging off")
+        // Only guards the limits. With them off, Shizuku may need wireless debugging to start.
+        if (focus.appLimits.value && SecureSettings.disableWirelessDebugging(this)) Log.i("Pact", "turned wireless debugging off")
         if (SecureSettings.keepAutomaticTime(this)) Log.i("Pact", "turned automatic date and time back on")
     }
 

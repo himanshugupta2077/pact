@@ -60,6 +60,10 @@ class RuleEngine(
     @Volatile
     private var lastUsageRefreshElapsed: Long = 0L
 
+    /** Off: time limits and blocked hours stop blocking apps. Usage is still counted. */
+    @Volatile
+    var limitsOn: Boolean = true
+
     fun replaceRules(next: List<AppRule>) {
         rules = next.associateBy { it.packageName }
     }
@@ -232,7 +236,7 @@ class RuleEngine(
         blockDecision(packageName).cause != BlockCause.NONE
 
     fun blockDecision(packageName: String, now: Long = System.currentTimeMillis()): BlockDecision {
-        if (isProtected(packageName)) return BlockDecision()
+        if (!limitsOn || isProtected(packageName)) return BlockDecision()
         val rule = rules[packageName]
         val used = usedMs(packageName)
         if (rule != null && rule.hasLimit && used >= rule.dailyLimitMinutes * 60_000L) {

@@ -52,6 +52,16 @@ class UsbControl : BroadcastReceiver() {
                 "allowed ${hosts.joinToString(", ").ifEmpty { "nothing" }}; " +
                     "blocked now: ${app.focus.blockedSites.value.sorted().joinToString(", ")}"
             }
+            ACTION_LIMITS -> {
+                if (!usbConnected(context)) {
+                    resultData = "refused: the phone is not plugged in with USB debugging on"
+                    return
+                }
+                val on = intent.getBooleanExtra("on", true)
+                app.focus.setAppLimits(on)
+                app.engine.limitsOn = on
+                if (on) "app limits on" else "app limits off: no app is blocked, time is still counted"
+            }
             ACTION_LOCK -> {
                 app.lock.lock()
                 "locked"
@@ -65,6 +75,8 @@ class UsbControl : BroadcastReceiver() {
                 append(if (left > 0L) "unlocked, ${left / 60_000L + 1} min left" else "locked")
                 append("; device admin ")
                 append(if (PactAdmin.isActive(context)) "on" else "off")
+                append("; app limits ")
+                append(if (app.focus.appLimits.value) "on" else "off")
             }
             else -> return
         }
@@ -84,6 +96,7 @@ class UsbControl : BroadcastReceiver() {
         const val ACTION_UNLOCK = "app.pact.UNLOCK"
         const val ACTION_RESET_TODAY = "app.pact.RESET_TODAY"
         const val ACTION_ALLOW_SITE = "app.pact.ALLOW_SITE"
+        const val ACTION_LIMITS = "app.pact.LIMITS"
         const val ACTION_LOCK = "app.pact.LOCK"
         const val ACTION_RELEASE = "app.pact.RELEASE_ADMIN"
         const val ACTION_STATUS = "app.pact.STATUS"

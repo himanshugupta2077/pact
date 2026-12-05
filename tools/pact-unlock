@@ -4,6 +4,7 @@
 #   pact-unlock lock        lock now
 #   pact-unlock reset-today   start today's counted time over at zero for every app and group
 #   pact-unlock allow-site <site>...   stop blocking sites (youtube.com, instagram.com) in browsers
+#   pact-unlock limits on|off   app and group time limits block apps, or only count time
 #   pact-unlock status      show lock and device admin state
 #   pact-unlock release     switch off the device admin so `adb uninstall app.pact` works
 set -euo pipefail
@@ -15,9 +16,12 @@ case "${1:-15}" in
     shift
     [ $# -gt 0 ] || { echo "Usage: pact-unlock allow-site <site>..." >&2; exit 2; }
     action=ALLOW_SITE; extra=(--es sites "$(IFS=,; echo "$*")") ;;
+  limits)
+    case "${2:-}" in on) v=true ;; off) v=false ;; *) echo "Usage: pact-unlock limits on|off" >&2; exit 2 ;; esac
+    action=LIMITS; extra=(--ez on "$v") ;;
   status) action=STATUS; extra=() ;;
   release) action=RELEASE_ADMIN; extra=() ;;
-  *[!0-9]*) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *[!0-9]*) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
   *) action=UNLOCK; extra=(--ei minutes "${1:-15}") ;;
 esac
 

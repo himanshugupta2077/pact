@@ -222,7 +222,7 @@ class PactAccessibilityService : AccessibilityService() {
         if (overlay.shownPackage != null) overlay.hide()
         app.engine.setCovering(null)
         silenceIfDue(app, visible = false)
-        pill.update(top, app.engine)
+        if (app.engine.limitsOn) pill.update(top, app.engine) else pill.hide()
     }
 
     /**
