@@ -65,6 +65,9 @@ class PhoneShip(private val context: Context) {
             TAG,
             "shipped ${report.getString("day")} ${report.get("screen_seconds")}s http $code",
         )
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (code in 200..299) prefs.putLong("last_ok", System.currentTimeMillis()) else prefs.putInt("last_code", code)
+        prefs.apply()
     }
 
     private fun readToken(): String? {

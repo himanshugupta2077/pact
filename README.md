@@ -1,8 +1,27 @@
 # Pact
 
-Local Android prototype: pick an installed app, give it a daily minute limit, and block it when the time is gone.
+Android app for the Nothing Phone 2, built from modules. Each one is switched on or off from the Mac (`pact-unlock module <id> on|off`) and has its own page in the app.
 
-This slice:
+| Module | Id | What it does |
+|---|---|---|
+| Screen time | `screen-time` | Counts time per app and uploads the day to the VPS every 5 minutes |
+| Limits | `limits` | Daily limits and blocked hours for apps and groups (items 1–5 and 8 below) |
+| Websites | `websites` | Item 6 below |
+| Black and white | `black-and-white` | Item 7 below |
+| Payment mode | `payment` | While BHIM, GPay, Paytm, iMobile or YONO is open: accessibility, Developer options, USB and wireless debugging off; exact restore after |
+| Protection | `protection` | Items 9 and 10 below |
+| Helper | `helper` | Pact's own shell-level helper (replaces Shizuku, which BHIM flags as a rooting app) |
+| Hotspot | `hotspot` | The Mac's hotspot relay (LAN :8080, ntfy, Bluetooth), moved in from mac-menu-toolkit |
+
+### Helper
+
+Android 16 lets only the system or the adb shell start Wi-Fi tethering. Pact pairs once with the phone's own wireless debugging (`pact-unlock pair`), then starts `app.pact.helper.HelperMain` with `app_process` over that connection: wireless debugging is on for a few seconds and off again. The helper listens on 127.0.0.1:47231, answers only requests with Pact's token, and knows `ping`, `tether on|off` and `exit`.
+
+It stops at reboot and when payment mode turns USB debugging off. Pact starts it again when Wi-Fi comes up, after payment mode, every 5 minutes, and on a hotspot request. Starting needs Wi-Fi and Developer options on. Over USB, `pact-unlock helper` starts it without Wi-Fi. A reinstall changes the APK path, so the old helper exits and Pact starts a new one.
+
+Plan and critic notes: [modules-plan.md](modules-plan.md).
+
+### Limits and the rest
 
 1. List launcher apps and today’s foreground time
 2. Set a per-app daily limit (minutes) and time window
@@ -49,7 +68,11 @@ tools/pact-unlock        # unlock for 15 minutes (or: tools/pact-unlock 30, max 
 tools/pact-unlock lock   # lock again now
 tools/pact-unlock reset-today          # start today's counted time over at zero
 tools/pact-unlock allow-site youtube.com instagram.com   # stop blocking sites in browsers
-tools/pact-unlock status
+tools/pact-unlock status               # lock, admin, helper, every module
+tools/pact-unlock module limits on      # switch a module
+tools/pact-unlock pair                  # pair the helper with wireless debugging (once)
+tools/pact-unlock helper                # start the helper over USB
+tools/pact-unlock hotspot on            # test the hotspot through the helper
 tools/pact-unlock release  # drop the device admin so `adb uninstall app.pact` works
 ```
 

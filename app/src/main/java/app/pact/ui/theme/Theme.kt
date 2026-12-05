@@ -24,6 +24,8 @@ val PaperMuted = Color(0xFFC9C1B4)
 val Rust = Color(0xFFC45C26)
 val Sage = Color(0xFF8FA382)
 val Danger = Color(0xFFC4543A)
+val Amber = Color(0xFFD9A441)
+val Calm = Color(0xFF6E8FB5)
 
 private val DarkColors = darkColorScheme(
     primary = Rust,

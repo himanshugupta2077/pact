@@ -29,6 +29,9 @@ androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = 
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 junit = { group = "junit", name = "junit", version = "4.13.2" }
+libadb-android = { group = "com.github.MuntashirAkon", name = "libadb-android", version = "3.1.1" }
+conscrypt-android = { group = "org.conscrypt", name = "conscrypt-android", version = "2.5.3" }
+bcpkix = { group = "org.bouncycastle", name = "bcpkix-jdk15to18", version = "1.81" }
 org-json = { group = "org.json", name = "json", version = "20240303" }
 
 [plugins]

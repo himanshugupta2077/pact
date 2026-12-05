@@ -1,0 +1,67 @@
+package app.pact.modules
+
+import android.content.Context
+import app.pact.data.EditLock
+import app.pact.data.FocusStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Pact's parts, each switched on or off on its own. */
+enum class Module(val id: String, val title: String, val blurb: String, val defaultOn: Boolean) {
+    SCREEN_TIME("screen-time", "Screen time", "Counts time in each app and sends the day to your server.", true),
+    LIMITS("limits", "Limits", "Blocks an app or group when its daily time or hours run out.", false),
+    WEBSITES("websites", "Websites", "Closes blocked sites in browsers.", true),
+    BLACK_AND_WHITE("black-and-white", "Black and white", "Keeps the screen grey, with color for calls, photos and chosen apps.", true),
+    PAYMENT("payment", "Payment mode", "While a payment app is open, switches off what it objects to, then puts it all back.", true),
+    PROTECTION("protection", "Protection", "Keeps Pact running, its pages in Settings closed and its settings locked to the Mac.", true),
+    HELPER("helper", "Helper", "Pact's own shell-level helper, started over wireless debugging. Replaces Shizuku.", true),
+    HOTSPOT("hotspot", "Hotspot", "Turns the Wi-Fi hotspot on when the Mac loses internet.", true),
+    ;
+
+    companion object {
+        fun byId(id: String): Module? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** On/off state of every [Module]. Black and white keeps its old switch in [FocusStore]. */
+class Modules(
+    context: Context,
+    private val lock: EditLock,
+    private val focus: FocusStore,
+    private val offByDefault: Set<Module> = emptySet(),
+) {
+    private val prefs = context.getSharedPreferences("pact_modules", Context.MODE_PRIVATE)
+
+    init {
+        // The limits switch used to live in pact_focus (c3ee478).
+        val old = context.getSharedPreferences("pact_focus", Context.MODE_PRIVATE)
+        if (!prefs.contains(Module.LIMITS.id) && old.contains("app_limits")) {
+            prefs.edit().putBoolean(Module.LIMITS.id, old.getBoolean("app_limits", false)).apply()
+            old.edit().remove("app_limits").apply()
+        }
+    }
+
+    private val _state = MutableStateFlow(read())
+    val state: StateFlow<Map<Module, Boolean>> = _state
+
+    private fun read(): Map<Module, Boolean> = Module.entries.associateWith { m ->
+        if (m == Module.BLACK_AND_WHITE) focus.grayscale.value else prefs.getBoolean(m.id, defaultOn(m))
+    }
+
+    private fun defaultOn(m: Module) = m.defaultOn && m !in offByDefault
+
+    fun isOn(module: Module): Boolean = _state.value[module] ?: defaultOn(module)
+
+    /** From the phone this follows the USB edit lock; the Mac passes [bypassLock]. */
+    @Synchronized
+    fun set(module: Module, on: Boolean, bypassLock: Boolean = false): Boolean {
+        if (!bypassLock && !lock.isUnlocked()) return false
+        if (module == Module.BLACK_AND_WHITE) {
+            focus.setGrayscale(on, bypassLock = true)
+        } else {
+            prefs.edit().putBoolean(module.id, on).apply()
+        }
+        _state.value = read()
+        return true
+    }
+}

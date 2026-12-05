@@ -1,6 +1,10 @@
 package app.pact
 
 import android.app.Application
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +23,10 @@ import app.pact.enforce.BankMode
 import app.pact.enforce.MediaSilencer
 import app.pact.enforce.SecureSettings
 import app.pact.engine.RuleEngine
+import app.pact.helper.Helper
+import app.pact.hotspot.RelayService
+import app.pact.modules.Module
+import app.pact.modules.Modules
 import app.pact.ship.PhoneShip
 import app.pact.util.hasUsageAccess
 import kotlinx.coroutines.CoroutineScope
@@ -46,20 +54,30 @@ open class PactApp : Application() {
     val installed by lazy { InstalledApps(this) }
     val notifications by lazy { NotificationStore(this) }
     val engine by lazy {
-        RuleEngine(this, usage, installed, exclusions, popups).also { it.limitsOn = focus.appLimits.value }
+        RuleEngine(this, usage, installed, exclusions, popups).also { it.limitsOn = modules.isOn(Module.LIMITS) }
     }
     val media by lazy { MediaSilencer(this) }
     val focus by lazy { FocusStore(this, lock) }
+    val modules by lazy { Modules(this, lock, focus, modulesOffByDefault) }
+
+    /** The tablet build has no hotspot to share and no Mac to serve. */
+    protected open val modulesOffByDefault: Set<Module> = emptySet()
 
     override fun onCreate() {
         super.onCreate()
+        // TLS 1.3 key export for wireless-debugging pairing (helper module).
+        java.security.Security.insertProviderAt(org.conscrypt.Conscrypt.newProvider(), 1)
         // Leftover from the removed override feature: drops any saved grant.
         deleteSharedPreferences("pact_overrides")
         instance = this
         usage.exclusions = exclusions
         usage.popups = popups
         scope.launch {
-            focus.appLimits.collect { engine.limitsOn = it }
+            modules.state.collect { state ->
+                engine.limitsOn = state[Module.LIMITS] == true
+                if (state[Module.BLACK_AND_WHITE] != true) SecureSettings.setGrayscale(this@PactApp, false)
+                applyServices(state)
+            }
         }
         scope.launch {
             rules.observeAll().collect { engine.replaceRules(it) }
@@ -101,13 +119,60 @@ open class PactApp : Application() {
             }
         }
         startUploader()
+        startHelperWatch()
+    }
+
+    /** Hotspot needs a foreground service; the helper is stopped when its module goes off. */
+    private fun applyServices(state: Map<Module, Boolean>) {
+        val relay = Intent(this, RelayService::class.java)
+        if (state[Module.HOTSPOT] == true) {
+            runCatching { startForegroundService(relay) }
+                .onFailure { Log.w("Pact", "hotspot relay not started: ${it.message}") }
+        } else {
+            stopService(relay)
+        }
+        if (state[Module.HELPER] != true) scope.launch { Helper.stop(this@PactApp) }
+    }
+
+    private val helperKick = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Ask for a helper start soon (Wi-Fi joined, payment mode ended, a hotspot request). */
+    fun kickHelper(reason: String) {
+        helperKick.trySend(reason)
+    }
+
+    /**
+     * Keeps the helper running: at start, when Wi-Fi comes up, after payment mode, and every
+     * 5 minutes. A start needs Wi-Fi; without it this waits quietly.
+     */
+    private fun startHelperWatch() {
+        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) kickHelper("Wi-Fi joined")
+                }
+            },
+        )
+        scope.launch {
+            while (isActive) {
+                kotlinx.coroutines.withTimeoutOrNull(5 * 60_000L) { helperKick.receive() }
+                    .let { reason ->
+                        if (!modules.isOn(Module.HELPER)) return@let
+                        // Give Wi-Fi or adb a moment to settle after the event.
+                        if (reason != null) delay(3_000)
+                        runCatching { Helper.ensureRunning(this@PactApp, reason ?: "check") }
+                    }
+            }
+        }
     }
 
     protected open fun startUploader() {
         scope.launch {
             while (isActive) {
-                runCatching { PhoneShip(this@PactApp).uploadToday() }
-                    .onFailure { Log.w("PactShip", "upload failed: ${it.message}") }
+                if (modules.isOn(Module.SCREEN_TIME)) {
+                    runCatching { PhoneShip(this@PactApp).uploadToday() }
+                        .onFailure { Log.w("PactShip", "upload failed: ${it.message}") }
+                }
                 delay(5 * 60 * 1000L)
             }
         }
@@ -119,10 +184,14 @@ open class PactApp : Application() {
         if (!BankMode.isActive(this) && SecureSettings.ensureAccessibility(this)) {
             Log.i("Pact", "accessibility service was off; turned it back on")
         }
-        if (lock.isUnlocked()) return
-        // Only guards the limits. With them off, Shizuku may need wireless debugging to start.
-        if (focus.appLimits.value && SecureSettings.disableWirelessDebugging(this)) Log.i("Pact", "turned wireless debugging off")
-        if (SecureSettings.keepAutomaticTime(this)) Log.i("Pact", "turned automatic date and time back on")
+        if (lock.isUnlocked() || !modules.isOn(Module.PROTECTION)) return
+        // Guards the limits against on-phone adb. Pact's own helper start is let through.
+        if (modules.isOn(Module.LIMITS) && !Helper.starting && SecureSettings.disableWirelessDebugging(this)) {
+            Log.i("Pact", "turned wireless debugging off")
+        }
+        if (modules.isOn(Module.LIMITS) && SecureSettings.keepAutomaticTime(this)) {
+            Log.i("Pact", "turned automatic date and time back on")
+        }
     }
 
     companion object {

@@ -19,6 +19,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import app.pact.PactApp
 import app.pact.data.FocusStore
+import app.pact.modules.Module
 
 class PactAccessibilityService : AccessibilityService() {
 
@@ -154,14 +155,18 @@ class PactAccessibilityService : AccessibilityService() {
         }
         val top = topUserPackage()
         // Switches this service off, so nothing else runs until the payment app is left.
-        if (top != null && top in app.focus.paymentApps.value && BankMode.enter(this, top)) return
+        if (top != null && app.modules.isOn(Module.PAYMENT) && top in app.focus.paymentApps.value &&
+            BankMode.enter(this, top)
+        ) {
+            return
+        }
         updateGrayscale(app, top)
         if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
             app.engine.setCovering(null)
             pill.hide()
             return
         }
-        if (top == SETTINGS && guardSettings(app)) return
+        if (top == SETTINGS && app.modules.isOn(Module.PROTECTION) && guardSettings(app)) return
 
         val popups = noteForeground(app)
 
@@ -188,7 +193,7 @@ class PactAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (covering == null) sites.enforce(top, app.focus)
+        if (covering == null && app.modules.isOn(Module.WEBSITES)) sites.enforce(top, app.focus)
 
         val held = covering
         if (held != null) {
@@ -265,7 +270,9 @@ class PactAccessibilityService : AccessibilityService() {
     private fun updateGrayscale(app: PactApp, top: String?) {
         if (!app.focus.grayscale.value) return
         if (top != null && top != packageName) colorPackage = top
-        val color = (SecureSettings.inCall(this) &&
+        // Pact itself stays in color: its status colors mean something.
+        val color = top == packageName ||
+            (SecureSettings.inCall(this) &&
             (busyCameras.isNotEmpty() || whatsappVideoVisible())) ||
             colorPackage in app.focus.colorApps.value ||
             (colorScreenPackage != null && colorScreenPackage == colorPackage)

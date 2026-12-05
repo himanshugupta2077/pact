@@ -1,0 +1,111 @@
+package app.pact.ui.modules
+
+import android.content.Context
+import android.provider.Settings
+import app.pact.PactApp
+import app.pact.enforce.BankMode
+import app.pact.enforce.PactAdmin
+import app.pact.helper.Helper
+import app.pact.hotspot.Relay
+import app.pact.modules.Module
+
+/** Traffic-light meaning, the same on every screen. */
+enum class Tone { GOOD, WATCH, BAD, ACTIVE, OFF }
+
+/** One line for a module: [lead] is shown bold, [rest] after it. */
+data class ModuleStatus(val tone: Tone, val lead: String, val rest: String = "")
+
+/** Everything the module list shows. Built off the main thread (the helper check is a socket call). */
+data class ModulesSnapshot(
+    val screenMs: Long = 0L,
+    val status: Map<Module, ModuleStatus> = emptyMap(),
+)
+
+object ModuleStatuses {
+    fun snapshot(app: PactApp): ModulesSnapshot {
+        val screenMs = runCatching {
+            app.usage.foregroundMsToday().filter { it.value > 0 && !app.installed.isNoise(it.key) }.values.sum()
+        }.getOrDefault(0L)
+        val status = Module.entries.associateWith { m ->
+            if (!app.modules.isOn(m)) ModuleStatus(Tone.OFF, "Off", offNote(m)) else runCatching { on(app, m, screenMs) }
+                .getOrElse { ModuleStatus(Tone.WATCH, "On", it.message.orEmpty()) }
+        }
+        return ModulesSnapshot(screenMs, status)
+    }
+
+    private fun offNote(m: Module) = when (m) {
+        Module.LIMITS -> "· only counting time"
+        else -> ""
+    }
+
+    private fun on(app: PactApp, m: Module, screenMs: Long): ModuleStatus = when (m) {
+        Module.SCREEN_TIME -> {
+            val last = app.getSharedPreferences("pact_ship", Context.MODE_PRIVATE).getLong("last_ok", 0L)
+            val ago = (System.currentTimeMillis() - last) / 60_000L
+            when {
+                last == 0L -> ModuleStatus(Tone.WATCH, short(screenMs), "today · not sent yet")
+                ago > 30 -> ModuleStatus(Tone.WATCH, short(screenMs), "today · last sent ${agoText(ago)}")
+                else -> ModuleStatus(Tone.GOOD, short(screenMs), "today · sent ${agoText(ago)}")
+            }
+        }
+        Module.LIMITS -> {
+            val blocked = app.engine.currentlyBlockedPackages().size
+            if (blocked > 0) ModuleStatus(Tone.ACTIVE, "$blocked blocked", "now")
+            else ModuleStatus(Tone.GOOD, "Nothing blocked", "right now")
+        }
+        Module.WEBSITES -> ModuleStatus(Tone.GOOD, "${app.focus.blockedSites.value.size} sites", "closed in browsers")
+        Module.BLACK_AND_WHITE -> ModuleStatus(Tone.GOOD, "Grey", "· ${app.focus.colorApps.value.size} apps in color")
+        Module.PAYMENT -> {
+            val active = BankMode.activePackage(app)
+            if (active != null) {
+                ModuleStatus(Tone.ACTIVE, "On now", "for ${app.installed.labelOf(active)}")
+            } else {
+                ModuleStatus(Tone.GOOD, "${BankMode.minutesToday(app)} of 30 min", "used today")
+            }
+        }
+        Module.PROTECTION -> {
+            val left = app.lock.remainingMs()
+            when {
+                left > 0L -> ModuleStatus(Tone.WATCH, "Unlocked", "for ${left / 60_000L + 1} min")
+                !PactAdmin.isActive(app) -> ModuleStatus(Tone.WATCH, "Locked", "· device admin off")
+                else -> ModuleStatus(Tone.GOOD, "Locked", "· can't be uninstalled")
+            }
+        }
+        Module.HELPER -> when {
+            Helper.isRunning(app) -> ModuleStatus(Tone.GOOD, "Running")
+            !Helper.isPaired(app) -> ModuleStatus(Tone.BAD, "Not paired", "· pact-unlock pair")
+            BankMode.isActive(app) -> ModuleStatus(Tone.ACTIVE, "Paused", "for payment mode")
+            !Helper.onWifi(app) -> ModuleStatus(Tone.WATCH, "Waiting", "for Wi-Fi")
+            else -> ModuleStatus(Tone.WATCH, "Starting")
+        }
+        Module.HOTSPOT -> {
+            val apOn = hotspotOn(app)
+            when {
+                apOn -> ModuleStatus(Tone.ACTIVE, "Hotspot on")
+                !Helper.isRunning(app) -> ModuleStatus(Tone.WATCH, "Watching", "· helper not running")
+                else -> ModuleStatus(Tone.GOOD, "Watching", "for the Mac")
+            }
+        }
+    }
+
+    /** The relay logs every hotspot change, whoever made it. */
+    fun hotspotOn(app: PactApp): Boolean =
+        Relay.tail(app, 80).lines().lastOrNull { it.contains(" hotspot is ") }?.endsWith("hotspot is on") == true
+
+    /** "4h 11m", "35m". */
+    fun short(ms: Long): String {
+        val m = ms / 60_000L
+        return if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
+    }
+
+    fun agoText(minutes: Long): String = when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "$minutes min ago"
+        minutes < 48 * 60 -> "${minutes / 60} h ago"
+        else -> "${minutes / (24 * 60)} days ago"
+    }
+
+    fun accessibilityOn(context: Context): Boolean =
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            .orEmpty().contains(context.packageName)
+}

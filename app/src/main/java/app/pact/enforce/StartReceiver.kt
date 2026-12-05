@@ -3,10 +3,15 @@ package app.pact.enforce
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import app.pact.PactApp
 
-/** Starts Pact after a reboot or an update so it can turn its accessibility service back on. */
+/**
+ * Starts Pact after a reboot or an update: turns its accessibility service back on, and
+ * creating [PactApp] starts the modules (hotspot relay, helper watch, uploads).
+ */
 class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         SecureSettings.ensureAccessibility(context)
+        (context.applicationContext as? PactApp)?.modules
     }
 }

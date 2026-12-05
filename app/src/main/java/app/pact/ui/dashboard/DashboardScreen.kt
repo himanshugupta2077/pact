@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -250,10 +251,9 @@ fun DashboardScreen(
     usageOk: Boolean,
     accessOk: Boolean,
     notificationOk: Boolean,
+    onBack: () -> Unit,
     onOpenSetup: () -> Unit,
     onOpenApps: () -> Unit,
-    onOpenGroups: () -> Unit,
-    onOpenGroup: (String) -> Unit,
     vm: DashboardViewModel = viewModel(
         factory = DashboardViewModel.factory(LocalContext.current.applicationContext as PactApp),
     ),
@@ -296,7 +296,10 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("PACT", style = MaterialTheme.typography.labelSmall, color = Rust, modifier = Modifier.weight(1f))
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = scheme.onBackground)
+            }
+            Spacer(Modifier.weight(1f))
             IconButton(onClick = onOpenSetup) {
                 Icon(
                     Icons.Outlined.Settings,
@@ -370,21 +373,6 @@ fun DashboardScreen(
             timeAxis = false,
         )
 
-        Spacer(Modifier.height(36.dp))
-        SectionLink(title = "Groups", contentDescription = "Open groups", onClick = onOpenGroups)
-        if (state.groups.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            state.groups.forEach { row ->
-                GroupRowItem(row, onClick = { onOpenGroup(row.id) })
-            }
-        } else {
-            Text(
-                "Share one daily limit across several apps.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            )
-        }
         Spacer(Modifier.height(28.dp))
     }
 }

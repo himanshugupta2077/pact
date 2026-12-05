@@ -139,6 +139,8 @@ object BankMode {
         // Pact's own service comes back even if it was off before the session.
         SecureSettings.ensureAccessibility(context)
         Log.i(TAG, "off after ${used / 1000}s: $reason")
+        // USB debugging going off ended the helper; start it again.
+        (context.applicationContext as? PactApp)?.kickHelper("payment mode ended")
     }
 
     /** Why [enter] would say no right now, in words for a toast. */
@@ -153,6 +155,18 @@ object BankMode {
             else -> null
         }
     }
+
+    /** Minutes of payment pause used today, for the module page. */
+    fun minutesToday(context: Context): Long {
+        val prefs = prefs(context)
+        val now = System.currentTimeMillis()
+        val running = prefs.getLong(KEY_STARTED, 0L).let { if (it > 0L) now - it else 0L }
+        return (usedToday(prefs, now) + running) / 60_000L
+    }
+
+    /** The payment app in front while a session runs. */
+    fun activePackage(context: Context): String? =
+        prefs(context).takeIf { isActive(context) }?.getString(KEY_PACKAGE, null)
 
     /** A session the watcher should have ended long ago. */
     fun isStale(context: Context): Boolean {

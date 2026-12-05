@@ -14,6 +14,8 @@ import app.pact.enforce.PactAdmin
 import kotlinx.coroutines.*
 
 class TabletApp : PactApp() {
+    override val modulesOffByDefault = setOf(app.pact.modules.Module.HELPER, app.pact.modules.Module.HOTSPOT)
+
     override fun startUploader() {
         if (getSystemService(DevicePolicyManager::class.java).isDeviceOwnerApp(packageName)) {
             startForegroundService(Intent(this, TabletService::class.java))

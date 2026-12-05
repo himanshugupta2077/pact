@@ -4,7 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Black-and-white screen, blocked websites, payment apps and the app-limits switch. */
+/** Black-and-white screen, blocked websites and payment apps. */
 class FocusStore(context: Context, private val lock: EditLock) {
     private val prefs = context.getSharedPreferences("pact_focus", Context.MODE_PRIVATE)
 
@@ -26,22 +26,13 @@ class FocusStore(context: Context, private val lock: EditLock) {
     private val _blockedSites = MutableStateFlow(readSet(KEY_SITES, DEFAULT_SITES))
     val blockedSites: StateFlow<Set<String>> = _blockedSites
 
-    private val _appLimits = MutableStateFlow(prefs.getBoolean(KEY_APP_LIMITS, true))
-    val appLimits: StateFlow<Boolean> = _appLimits
-
     private val _paymentApps = MutableStateFlow(readSet(KEY_PAYMENT_APPS, DEFAULT_PAYMENT_APPS))
     val paymentApps: StateFlow<Set<String>> = _paymentApps
 
-    fun setGrayscale(on: Boolean) {
-        if (!lock.isUnlocked()) return
+    fun setGrayscale(on: Boolean, bypassLock: Boolean = false) {
+        if (!bypassLock && !lock.isUnlocked()) return
         prefs.edit().putBoolean(KEY_GRAYSCALE, on).apply()
         _grayscale.value = on
-    }
-
-    /** Only from the Mac over USB (UsbControl), so it ignores the settings lock. */
-    fun setAppLimits(on: Boolean) {
-        prefs.edit().putBoolean(KEY_APP_LIMITS, on).apply()
-        _appLimits.value = on
     }
 
     @Synchronized
@@ -102,7 +93,6 @@ class FocusStore(context: Context, private val lock: EditLock) {
         private const val KEY_COLOR_APPS = "color_apps"
         private const val KEY_SITES = "blocked_sites"
         private const val KEY_PAYMENT_APPS = "payment_apps"
-        private const val KEY_APP_LIMITS = "app_limits"
 
         val DEFAULT_SITES = setOf(
             "youtube.com",

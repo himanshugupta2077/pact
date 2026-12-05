@@ -9,6 +9,10 @@ import android.provider.Settings
 import android.util.Log
 import app.pact.PactApp
 import app.pact.data.FocusStore
+import app.pact.helper.Helper
+import app.pact.hotspot.Hotspot
+import app.pact.hotspot.Relay
+import app.pact.modules.Module
 
 /**
  * Commands from the Mac over adb (tools/pact-unlock). The receiver needs the DUMP
@@ -58,9 +62,65 @@ class UsbControl : BroadcastReceiver() {
                     return
                 }
                 val on = intent.getBooleanExtra("on", true)
-                app.focus.setAppLimits(on)
-                app.engine.limitsOn = on
-                if (on) "app limits on" else "app limits off: no app is blocked, time is still counted"
+                app.modules.set(Module.LIMITS, on, bypassLock = true)
+                if (on) "limits on" else "limits off: no app is blocked, time is still counted"
+            }
+            ACTION_MODULE -> {
+                if (!usbConnected(context)) {
+                    resultData = "refused: the phone is not plugged in with USB debugging on"
+                    return
+                }
+                val id = intent.getStringExtra("id").orEmpty()
+                val module = Module.byId(id)
+                if (module == null) {
+                    "unknown module '$id'; modules: ${Module.entries.joinToString(", ") { it.id }}"
+                } else {
+                    app.modules.set(module, intent.getBooleanExtra("on", true), bypassLock = true)
+                    "${module.title}: ${if (app.modules.isOn(module)) "on" else "off"}"
+                }
+            }
+            ACTION_HOTSPOT -> {
+                val on = intent.getBooleanExtra("on", true)
+                val pending = goAsync()
+                Thread {
+                    val text = Hotspot.set(context, on)
+                    Relay.log(context, "hotspot ${if (on) "on" else "off"} from the Mac over USB: $text")
+                    pending.resultData = text
+                    pending.finish()
+                }.start()
+                return
+            }
+            ACTION_HELPER_COMMAND -> {
+                if (!usbConnected(context)) {
+                    resultData = "refused: the phone is not plugged in with USB debugging on"
+                    return
+                }
+                Helper.startCommand(context)
+            }
+            ACTION_PAIR -> {
+                if (!usbConnected(context)) {
+                    resultData = "refused: the phone is not plugged in with USB debugging on"
+                    return
+                }
+                val host = intent.getStringExtra("host") ?: "127.0.0.1"
+                val port = intent.getIntExtra("port", 0)
+                val code = intent.getStringExtra("code").orEmpty()
+                val pending = goAsync()
+                Thread {
+                    val text = Helper.pair(context, host, port, code)
+                    pending.resultData = text
+                    pending.finish()
+                }.start()
+                return
+            }
+            ACTION_HELPER -> {
+                val pending = goAsync()
+                Thread {
+                    val text = Helper.ensureRunning(context, "asked from the Mac")
+                    pending.resultData = text
+                    pending.finish()
+                }.start()
+                return
             }
             ACTION_LOCK -> {
                 app.lock.lock()
@@ -70,18 +130,33 @@ class UsbControl : BroadcastReceiver() {
                 PactAdmin.release(context)
                 "device admin off; adb uninstall app.pact works now"
             }
-            ACTION_STATUS -> buildString {
-                val left = app.lock.remainingMs()
-                append(if (left > 0L) "unlocked, ${left / 60_000L + 1} min left" else "locked")
-                append("; device admin ")
-                append(if (PactAdmin.isActive(context)) "on" else "off")
-                append("; app limits ")
-                append(if (app.focus.appLimits.value) "on" else "off")
+            ACTION_STATUS -> {
+                val pending = goAsync()
+                Thread {
+                    pending.resultData = status(context, app)
+                    pending.finish()
+                }.start()
+                return
             }
             else -> return
         }
         Log.i("PactUsb", reply)
         resultData = reply
+    }
+
+    private fun status(context: Context, app: PactApp): String = buildString {
+                val left = app.lock.remainingMs()
+                append(if (left > 0L) "unlocked, ${left / 60_000L + 1} min left" else "locked")
+                append("; device admin ")
+                append(if (PactAdmin.isActive(context)) "on" else "off")
+                append("; helper ")
+                append(if (Helper.isRunning(context)) "running" else "not running")
+                append(if (Helper.isPaired(context)) ", paired" else ", NOT paired")
+                for (m in Module.entries) {
+                    append("\n  ")
+                    append(m.id.padEnd(16))
+                    append(if (app.modules.isOn(m)) "on" else "off")
+                }
     }
 
     private fun usbConnected(context: Context): Boolean {
@@ -98,6 +173,11 @@ class UsbControl : BroadcastReceiver() {
         const val ACTION_ALLOW_SITE = "app.pact.ALLOW_SITE"
         const val ACTION_LIMITS = "app.pact.LIMITS"
         const val ACTION_LOCK = "app.pact.LOCK"
+        const val ACTION_PAIR = "app.pact.PAIR"
+        const val ACTION_MODULE = "app.pact.MODULE"
+        const val ACTION_HOTSPOT = "app.pact.HOTSPOT"
+        const val ACTION_HELPER_COMMAND = "app.pact.HELPER_COMMAND"
+        const val ACTION_HELPER = "app.pact.HELPER"
         const val ACTION_RELEASE = "app.pact.RELEASE_ADMIN"
         const val ACTION_STATUS = "app.pact.STATUS"
     }

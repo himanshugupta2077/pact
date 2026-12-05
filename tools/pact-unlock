@@ -5,7 +5,11 @@
 #   pact-unlock reset-today   start today's counted time over at zero for every app and group
 #   pact-unlock allow-site <site>...   stop blocking sites (youtube.com, instagram.com) in browsers
 #   pact-unlock limits on|off   app and group time limits block apps, or only count time
-#   pact-unlock status      show lock and device admin state
+#   pact-unlock module <id> on|off   switch a module (status lists them)
+#   pact-unlock pair        pair Pact's helper with wireless debugging (once)
+#   pact-unlock helper      start the helper now over USB
+#   pact-unlock hotspot on|off   turn the Wi-Fi hotspot on or off through the helper
+#   pact-unlock status      lock, device admin, helper and every module
 #   pact-unlock release     switch off the device admin so `adb uninstall app.pact` works
 set -euo pipefail
 
@@ -19,9 +23,17 @@ case "${1:-15}" in
   limits)
     case "${2:-}" in on) v=true ;; off) v=false ;; *) echo "Usage: pact-unlock limits on|off" >&2; exit 2 ;; esac
     action=LIMITS; extra=(--ez on "$v") ;;
+  module)
+    case "${3:-}" in on) v=true ;; off) v=false ;; *) echo "Usage: pact-unlock module <id> on|off" >&2; exit 2 ;; esac
+    action=MODULE; extra=(--es id "${2:-}" --ez on "$v") ;;
+  hotspot)
+    case "${2:-}" in on) v=true ;; off) v=false ;; *) echo "Usage: pact-unlock hotspot on|off" >&2; exit 2 ;; esac
+    action=HOTSPOT; extra=(--ez on "$v") ;;
+  pair) exec "$(dirname "$(readlink -f "$0")")/pact-pair.py" ;;
+  helper) action=HELPER_COMMAND; extra=() ;;
   status) action=STATUS; extra=() ;;
   release) action=RELEASE_ADMIN; extra=() ;;
-  *[!0-9]*) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *[!0-9]*) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
   *) action=UNLOCK; extra=(--ei minutes "${1:-15}") ;;
 esac
 
@@ -31,4 +43,12 @@ if ! adb get-state >/dev/null 2>&1; then
 fi
 
 out=$(adb shell am broadcast -n app.pact/.enforce.UsbControl -a "app.pact.$action" ${extra[@]+"${extra[@]}"})
-echo "$out" | sed -n 's/.*data="\(.*\)"/\1/p' | grep . || echo "$out"
+data=$(printf '%s' "$out" | python3 -c 'import re,sys; m=re.search(r"data=\"(.*)\"", sys.stdin.read(), re.S); print(m.group(1) if m else "")')
+if [ "$action" = HELPER_COMMAND ]; then
+  # Pact hands over the start command; running it from the Mac's adb needs no Wi-Fi.
+  case "$data" in refused*|"") echo "${data:-$out}"; exit 1 ;; esac
+  adb shell "$data" && sleep 1 && adb shell am broadcast -n app.pact/.enforce.UsbControl -a app.pact.HELPER |
+    python3 -c 'import re,sys; m=re.search(r"data=\"(.*)\"", sys.stdin.read(), re.S); print("helper:", m.group(1) if m else "?")'
+  exit 0
+fi
+echo "${data:-$out}"

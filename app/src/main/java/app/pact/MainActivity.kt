@@ -25,6 +25,16 @@ import app.pact.ui.dashboard.DashboardScreen
 import app.pact.ui.detail.AppDetailScreen
 import app.pact.ui.groups.GroupEditScreen
 import app.pact.ui.groups.GroupListScreen
+import app.pact.modules.Module
+import app.pact.ui.modules.BlackAndWhiteContent
+import app.pact.ui.modules.HelperContent
+import app.pact.ui.modules.HotspotContent
+import app.pact.ui.modules.LimitsContent
+import app.pact.ui.modules.ModulePage
+import app.pact.ui.modules.ModulesScreen
+import app.pact.ui.modules.PaymentContent
+import app.pact.ui.modules.ProtectionContent
+import app.pact.ui.modules.WebsitesContent
 import app.pact.ui.setup.SetupScreen
 import app.pact.ui.theme.PactTheme
 import app.pact.util.hasAccessibility
@@ -91,21 +101,56 @@ private fun PactNav() {
             popEnterTransition = { fadeIn(fade) },
             popExitTransition = { fadeOut(tween(120)) },
         ) {
+            ModulesScreen(
+                permissionsMissing = !usageOk.value || !accessOk.value || !notificationOk.value,
+                onOpenSetup = { navController.navigate("setup") },
+                onOpenModule = { m ->
+                    navController.navigate(if (m == Module.SCREEN_TIME) "screen-time" else "module/${m.id}")
+                },
+            )
+        }
+        composable(
+            route = "screen-time",
+            enterTransition = { fadeIn(fade) + slideInHorizontally(tween(200)) { it / 12 } },
+            exitTransition = { fadeOut(tween(100)) },
+            popEnterTransition = { fadeIn(fade) },
+            popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 12 } },
+        ) {
             DashboardScreen(
                 usageOk = usageOk.value,
                 accessOk = accessOk.value,
                 notificationOk = notificationOk.value,
+                onBack = { navController.popBackStack() },
                 onOpenSetup = { navController.navigate("setup") },
                 onOpenApps = {
                     navController.navigate("apps") { launchSingleTop = true }
                 },
-                onOpenGroups = {
-                    navController.navigate("groups") { launchSingleTop = true }
-                },
-                onOpenGroup = { id ->
-                    navController.navigate("group/${Uri.encode(id)}")
-                },
             )
+        }
+        composable(
+            route = "module/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            enterTransition = { fadeIn(fade) + slideInHorizontally(tween(200)) { it / 12 } },
+            exitTransition = { fadeOut(tween(100)) },
+            popEnterTransition = { fadeIn(fade) },
+            popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 12 } },
+        ) { entry ->
+            val module = Module.byId(entry.arguments?.getString("id").orEmpty()) ?: return@composable
+            ModulePage(module = module, onBack = { navController.popBackStack() }) { app ->
+                when (module) {
+                    Module.LIMITS -> LimitsContent(
+                        onOpenApps = { navController.navigate("apps") { launchSingleTop = true } },
+                        onOpenGroups = { navController.navigate("groups") { launchSingleTop = true } },
+                    )
+                    Module.WEBSITES -> WebsitesContent(app)
+                    Module.BLACK_AND_WHITE -> BlackAndWhiteContent(app)
+                    Module.PAYMENT -> PaymentContent(app)
+                    Module.PROTECTION -> ProtectionContent(app, onOpenSetup = { navController.navigate("setup") })
+                    Module.HELPER -> HelperContent(app)
+                    Module.HOTSPOT -> HotspotContent(app)
+                    Module.SCREEN_TIME -> Unit
+                }
+            }
         }
         composable(
             route = "apps",

@@ -12,6 +12,17 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Hotspot module: foreground relay, Mac's Bluetooth beacon, mobile-data speed check. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <!-- Granted once over ADB. Used for black and white and to keep the accessibility service on. -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
@@ -70,6 +81,15 @@
                 android:resource="@xml/accessibility_service" />
         </service>
 
+        <service
+            android:name=".hotspot.RelayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Waits for the Mac to ask for the Wi-Fi hotspot" />
+        </service>
+
         <receiver
             android:name=".enforce.StartReceiver"
             android:exported="false">
@@ -102,6 +122,11 @@
                 <action android:name="app.pact.RESET_TODAY" />
                 <action android:name="app.pact.ALLOW_SITE" />
                 <action android:name="app.pact.LIMITS" />
+                <action android:name="app.pact.PAIR" />
+                <action android:name="app.pact.HELPER" />
+                <action android:name="app.pact.MODULE" />
+                <action android:name="app.pact.HOTSPOT" />
+                <action android:name="app.pact.HELPER_COMMAND" />
                 <action android:name="app.pact.RELEASE_ADMIN" />
                 <action android:name="app.pact.STATUS" />
             </intent-filter>
