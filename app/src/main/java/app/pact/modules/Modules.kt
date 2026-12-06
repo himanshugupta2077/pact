@@ -25,7 +25,7 @@ enum class Module(val id: String, val title: String, val blurb: String, val defa
 
 /** On/off state of every [Module]. Black and white keeps its old switch in [FocusStore]. */
 class Modules(
-    context: Context,
+    private val context: Context,
     private val lock: EditLock,
     private val focus: FocusStore,
     private val offByDefault: Set<Module> = emptySet(),
@@ -57,6 +57,7 @@ class Modules(
     fun set(module: Module, on: Boolean, bypassLock: Boolean = false): Boolean {
         if (!bypassLock && !lock.isUnlocked()) return false
         if (module == Module.BLACK_AND_WHITE) {
+            if (focus.grayscale.value != on) app.pact.enforce.ColourLog.add(context, if (on) "module-on" else "module-off", 0)
             focus.setGrayscale(on, bypassLock = true)
         } else {
             prefs.edit().putBoolean(module.id, on).apply()

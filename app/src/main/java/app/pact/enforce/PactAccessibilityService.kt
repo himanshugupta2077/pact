@@ -269,9 +269,13 @@ class PactAccessibilityService : AccessibilityService() {
     /** Remote video also qualifies when our own camera is off. */
     private fun updateGrayscale(app: PactApp, top: String?) {
         if (!app.focus.grayscale.value) return
-        if (top != null && top != packageName) colorPackage = top
+        if (top != null && top != packageName) {
+            colorPackage = top
+            ColourLog.frontPackage = top
+        }
         // Pact itself stays in color: its status colors mean something.
         val color = top == packageName ||
+            ColourPeek.isActive(this) ||
             (SecureSettings.inCall(this) &&
             (busyCameras.isNotEmpty() || whatsappVideoVisible())) ||
             colorPackage in app.focus.colorApps.value ||

@@ -1,5 +1,20 @@
 package app.pact.ui.modules
 
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import app.pact.R
+import app.pact.enforce.ColourLog
+import app.pact.enforce.ColourPeek
+import app.pact.enforce.ColourTile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -24,16 +39,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -224,6 +234,47 @@ fun WebsitesContent(app: PactApp) {
 @Composable
 fun BlackAndWhiteContent(app: PactApp) {
     val colorApps by app.focus.colorApps.collectAsStateWithLifecycle()
+    val greyOn by app.focus.grayscale.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // Re-read every second so the countdown and today's count stay current.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val peekEnd = remember(now) { ColourPeek.until(context) }
+    val (peeks, peekMinutes) = remember(now / 30_000) { ColourLog.today(context) }
+
+    if (greyOn) {
+        Heading("Colour for a few minutes")
+        Body("Instead of switching black and white off, take colour for 5 minutes. It goes back to grey by itself. The notification adds 5 or 10 more, or ends it early. The Colour tile in quick settings does the same.")
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (peekEnd > 0) {
+                val left = ((peekEnd - now) / 1000).coerceAtLeast(0)
+                Text("${left / 60}:${"%02d".format(left % 60)} left", style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp))
+                OutlinedButton(onClick = { ColourPeek.add(context, 5) }) { Text("+5") }
+                OutlinedButton(onClick = { ColourPeek.add(context, 10) }) { Text("+10") }
+                TextButton(onClick = { ColourPeek.greyNow(context) }) { Text("Grey now") }
+            } else {
+                OutlinedButton(onClick = { ColourPeek.add(context, ColourPeek.MINUTES) }) { Text("Colour for 5 minutes") }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            TextButton(onClick = {
+                context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
+                    ComponentName(context, ColourTile::class.java), "Colour",
+                    android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_colour),
+                    context.mainExecutor,
+                ) { }
+            }) { Text("Add the Colour tile to quick settings") }
+        }
+        Body(if (peeks == 0) "No colour peeks today." else "Today: $peeks ${if (peeks == 1) "peek" else "peeks"}, $peekMinutes min of colour.")
+        Spacer(Modifier.height(24.dp))
+    }
     Body("Color comes back during video calls (WhatsApp too, with your camera off), on photos and the camera in WhatsApp, and in these apps. Add an app from its page under Limits > Apps.")
     Spacer(Modifier.height(16.dp))
     Heading("Kept in color")

@@ -90,6 +90,22 @@
                 android:value="Waits for the Mac to ask for the Wi-Fi hotspot" />
         </service>
 
+        <!-- Colour for a few minutes: quick settings tile and the notification's buttons. -->
+        <service
+            android:name=".enforce.ColourTile"
+            android:exported="true"
+            android:icon="@drawable/ic_colour"
+            android:label="Colour"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".enforce.ColourPeekReceiver"
+            android:exported="false" />
+
         <!-- Home-screen widget: today across every device. Pact pushes updates after each upload. -->
         <receiver
             android:name=".widget.ScreenWidget"
