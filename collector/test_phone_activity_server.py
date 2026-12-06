@@ -121,6 +121,10 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(view["top"][-1]["name"], "Pckt")
         self.assertEqual([w["day"] for w in view["week"]][-2:], ["2026-12-05", "2026-12-06"])
         self.assertEqual(view["week"][-2]["classes"]["personal"], 900)
+        buckets = {b["id"]: b["seconds"] for b in view["buckets"]}
+        self.assertEqual((buckets["gaming"], buckets["communication"], buckets["work"], buckets["personal"]), (1200, 600, 3600, 300))
+        self.assertEqual(view["devices"][1]["buckets"], {"gaming": 1200, "personal": 300})
+        self.assertEqual(view["category_buckets"]["app:brawl-stars"], "gaming")
         self.assertEqual(
             view["category_classes"],
             {"app:brawl-stars": "time-pass", "app:rex": "work", "whatsapp": "personal"},

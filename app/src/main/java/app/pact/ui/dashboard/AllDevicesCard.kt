@@ -83,7 +83,8 @@ fun AllDevicesCard(day: AllDevicesDay?) {
         Spacer(Modifier.height(10.dp))
         day.classes.forEach { part ->
             val isTimePass = part.id == "time-pass"
-            Row(modifier = Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            val subs = day.topBuckets(part.id).filter { it.id != part.id }
+            Row(modifier = Modifier.padding(top = 3.dp, bottom = if (subs.isEmpty()) 3.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(classColor(part.id)))
                 Text(part.name, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, modifier = Modifier.padding(start = 10.dp).weight(1f))
                 Text(
@@ -91,6 +92,14 @@ fun AllDevicesCard(day: AllDevicesDay?) {
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = if (isTimePass) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (isTimePass && part.seconds > day.timePassLimitSeconds) Rust else scheme.onSurface,
+                )
+            }
+            if (subs.isNotEmpty()) {
+                Text(
+                    subs.joinToString("  ·  ") { "${it.name} ${shortDuration(it.seconds)}" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 18.dp, bottom = 4.dp),
                 )
             }
         }

@@ -106,12 +106,13 @@ YouTube in a browser and the YouTube or JioHotstar apps use the same category na
 
 ## Every device on the phone
 
-The screen-time page opens with **All devices**: today's total across the Mac, phone and tablet, split into Work, Personal and Time-pass the way the Mac menu bar sorts them, with each device's time. The **Pact screen time** home-screen widget shows the same day, with time-pass against its daily limit as the one bold number. It is black and white on purpose, because the home screen is.
+The screen-time page opens with **All devices**: today's total across the Mac, phone and tablet, split into Work, Personal and Time-pass the way the Mac menu bar sorts them, with the biggest sub-buckets under each (Business, People, Games…) and each device's time. The **Pact screen time** home-screen widget shows the same day, with time-pass against its daily limit as the one bold number. It is black and white on purpose, because the home screen is.
 
 How it gets there:
 
 - The menu bar (mac-menu-toolkit) writes `screen-rules.json` beside `activityRoot` whenever its sorting changes: category -> bucket -> class, names, the time-pass limit. No titles, URLs or durations. The Mac stays the only place that decides.
 - The phone receiver answers `GET /summary?day=YYYY-MM-DD` with the same bearer token as uploads: totals per device and class, a week, and the category -> class map.
+- Terminal time is sorted by project folder on the Mac (`collector/context.py`: Rex tab folders, Claude Code session titles), so office and personal work in the same terminal land in different buckets.
 - Pact fetches it after each upload and at unlock, and counts its own line from live usage, so the phone part never waits for an upload. Other devices show as of the last fetch.
 
 ## Nothing Phone

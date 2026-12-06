@@ -83,3 +83,26 @@ class LocalPhoneTest {
         assertEquals(0.0, live.timePassSeconds!!, 0.001)
     }
 }
+
+class BucketTest {
+    @Test
+    fun phoneBucketsAreLiveAndOthersCached() {
+        val cached = AllDevices.parse(
+            """
+            {"day":"2026-12-06","time_pass_class":"time-pass","classes":[{"id":"personal","name":"Personal","seconds":0},{"id":"time-pass","name":"Time-pass","seconds":0}],
+             "devices":[{"id":"mac","label":"Mac","seconds":600,"classes":{"personal":600},"buckets":{"business":600}},
+                        {"id":"phone","label":"Phone","seconds":10,"classes":{},"buckets":{"gaming":10}}],
+             "buckets":[{"id":"business","name":"Business","class":"personal","seconds":600},{"id":"gaming","name":"Games","class":"time-pass","seconds":10},
+                        {"id":"personal","name":"Personal","class":"personal","seconds":0}],
+             "category_classes":{"app:brawl-stars":"time-pass"},"category_buckets":{"app:brawl-stars":"gaming"}}
+            """.trimIndent(),
+            1L,
+        )
+        val live = withLocalPhone(cached, "phone", mapOf("app:brawl-stars" to 900.0, "app:unknown" to 120.0), "2026-12-06")
+        val byId = live.buckets.associate { it.id to it.seconds }
+        assertEquals(600.0, byId["business"]!!, 0.001)
+        assertEquals(900.0, byId["gaming"]!!, 0.001)
+        assertEquals(120.0, byId["personal"]!!, 0.001)
+        assertEquals(listOf("Games"), live.topBuckets("time-pass").map { it.name })
+    }
+}

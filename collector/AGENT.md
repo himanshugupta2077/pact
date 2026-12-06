@@ -38,6 +38,10 @@ Schema is `1`. Mac files use `source` `activitywatch`. Phone files uploaded by P
 
 The phone receiver allowlist is `allowedDeviceIds` in `pact.local.json`. `install_phone_ship.py` writes that list to `<remoteDir>/allowed-devices`. With no list, any well-formed device id is accepted.
 
+## Terminal time by project (`context.py`, Mac only)
+
+A terminal is used for every kind of work, so `aw_ship.py` re-labels terminal segments (Rex, Ghostty, Terminal, iTerm…) as `project:<id>` before upload. Each run snapshots every Rex tab's working folder (`rex block call -s <session> -b <block> process`) into `~/Library/Application Support/pact-aw/context/rex-tabs.json` (kept 14 days), and indexes Claude Code transcripts (`{"type":"ai-title"}` next to the session's `cwd`) into `claude-titles.json`. Folder -> project uses `projectsFile` (longest path; a folder several projects share takes the folder's name). Then: Codex/Grok "… | folder" titles, a path in the title, `rexSessionProjects` session prefixes, a tab label's leading words, and last, a generic title takes the nearest resolved minute within 10 minutes. Only the id leaves the Mac. Settings are in `pact.local.json` (`projectsFile`, `claudeDirs`, `projectRoots`, `rexSessionProjects`). Editor and password-manager titles (`PRIVATE_TITLE_APPS` in `aw_usage.py`) are blanked before upload.
+
 ## Reading it back
 
 `GET /summary?day=YYYY-MM-DD` on the receiver (same bearer token) returns that day across devices, split by class using `<remoteDir>/screen-rules.json`, which the Mac menu bar writes. A category missing from that map counts as Personal and is reported in `unsorted_seconds`. Pact on the phone and its widget read it.
@@ -54,7 +58,7 @@ The phone receiver allowlist is `allowedDeviceIds` in `pact.local.json`. `instal
 
 ```bash
 cd /path/to/pact
-python3 -m unittest collector.test_aw_usage collector.test_aw_android collector.test_phone_activity_server
+python3 -m unittest collector.test_aw_usage collector.test_aw_android collector.test_phone_activity_server collector.test_context
 python3 collector/aw_ship.py --dry-run
 python3 collector/aw_android.py --dry-run
 ```

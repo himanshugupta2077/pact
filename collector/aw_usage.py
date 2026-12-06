@@ -631,7 +631,9 @@ def build_report(
     day_end: datetime,
     aw_version: str = "",
     platform: str = "macos",
+    refine=None,
 ) -> dict:
+    """refine, when given, may change span categories in place (see context.py)."""
     if now.tzinfo is None or day_start.tzinfo is None:
         raise ValueError("now and day_start must be timezone-aware")
     lo = day_start.timestamp()
@@ -691,6 +693,8 @@ def build_report(
         span.category = classify(
             span.app, span.title, span.domain, span.browser, span.package
         )
+    if refine is not None:
+        refine(labeled)
 
     counted: list[Span] = []
     for span in labeled:

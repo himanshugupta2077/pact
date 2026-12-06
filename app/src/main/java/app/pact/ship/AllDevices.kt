@@ -25,14 +25,23 @@ data class AllDevicesDay(
     val week: List<Pair<String, Double>>,
     val fetchedAtMs: Long,
     val categoryClasses: Map<String, String> = emptyMap(),
+    val buckets: List<Bucket> = emptyList(),
+    val categoryBuckets: Map<String, String> = emptyMap(),
 ) {
     data class Part(val id: String, val name: String, val seconds: Double)
+    /** A sub-bucket (Business, People, Games...) or a class's general line, under [classId]. */
+    data class Bucket(val id: String, val name: String, val classId: String, val seconds: Double)
+
+    /** The biggest sub-buckets under one class, for a short line like "Business 1h · People 20m". */
+    fun topBuckets(classId: String, limit: Int = 3): List<Bucket> =
+        buckets.filter { it.classId == classId && it.seconds >= 60 }.sortedByDescending { it.seconds }.take(limit)
     data class Device(
         val label: String,
         val seconds: Double,
         val updatedAt: String?,
         val id: String = "",
         val classes: Map<String, Double> = emptyMap(),
+        val buckets: Map<String, Double> = emptyMap(),
     )
 
     val isToday: Boolean get() = day == LocalDate.now(ZoneId.systemDefault()).toString()
@@ -114,6 +123,9 @@ object AllDevices {
                     updatedAt = row.optString("updated_at").takeIf { it.isNotBlank() && it != "null" },
                     id = row.optString("id"),
                     classes = classes?.keys()?.asSequence()?.associateWith { classes.optDouble(it, 0.0) }.orEmpty(),
+                    buckets = row.optJSONObject("buckets")?.let { b ->
+                        b.keys().asSequence().associateWith { b.optDouble(it, 0.0) }
+                    }.orEmpty(),
                 )
             }
         }.orEmpty()
@@ -134,6 +146,15 @@ object AllDevices {
             week = week,
             fetchedAtMs = fetchedAtMs,
             categoryClasses = root.optJSONObject("category_classes")?.let { map ->
+                map.keys().asSequence().associateWith { map.optString(it) }
+            }.orEmpty(),
+            buckets = root.optJSONArray("buckets")?.let { array ->
+                (0 until array.length()).map { i ->
+                    val row = array.getJSONObject(i)
+                    AllDevicesDay.Bucket(row.optString("id"), row.optString("name"), row.optString("class"), row.optDouble("seconds", 0.0))
+                }
+            }.orEmpty(),
+            categoryBuckets = root.optJSONObject("category_buckets")?.let { map ->
                 map.keys().asSequence().associateWith { map.optString(it) }
             }.orEmpty(),
         )
@@ -180,18 +201,26 @@ fun withLocalPhone(
         ?: mapOf("work" to "Work", "personal" to "Personal", "time-pass" to "Time-pass")
     val fallback = if ("personal" in classIds) "personal" else classIds.first()
     val sorting = cached?.categoryClasses.orEmpty()
+    val bucketOf = cached?.categoryBuckets.orEmpty()
     val phoneClasses = HashMap<String, Double>()
+    val phoneBuckets = HashMap<String, Double>()
     for ((category, seconds) in perCategory) {
         val klass = sorting[category]?.takeIf { it in classIds } ?: fallback
         phoneClasses[klass] = (phoneClasses[klass] ?: 0.0) + seconds
+        val bucket = bucketOf[category] ?: klass
+        phoneBuckets[bucket] = (phoneBuckets[bucket] ?: 0.0) + seconds
     }
     val phoneSeconds = perCategory.values.sum()
     val others = base?.devices.orEmpty().filter { it.id != phoneId }
     val stamp = java.time.OffsetDateTime.now().withNano(0).toString()
-    val phone = AllDevicesDay.Device("Phone", phoneSeconds, stamp, phoneId, phoneClasses)
+    val phone = AllDevicesDay.Device("Phone", phoneSeconds, stamp, phoneId, phoneClasses, phoneBuckets)
     val devices = (others + phone).sortedByDescending { it.seconds }
     val classes = classIds.map { id ->
         AllDevicesDay.Part(id, names[id] ?: id, others.sumOf { it.classes[id] ?: 0.0 } + (phoneClasses[id] ?: 0.0))
+    }
+    val meta = cached?.buckets.orEmpty()
+    val buckets = meta.map { b ->
+        b.copy(seconds = others.sumOf { it.buckets[b.id] ?: 0.0 } + (phoneBuckets[b.id] ?: 0.0))
     }
     val timePassId = if (cached?.timePassSeconds != null || base == null) "time-pass" else null
     return AllDevicesDay(
@@ -205,6 +234,8 @@ fun withLocalPhone(
         week = base?.week.orEmpty(),
         fetchedAtMs = cached?.fetchedAtMs ?: 0L,
         categoryClasses = sorting,
+        buckets = buckets,
+        categoryBuckets = bucketOf,
     )
 }
 

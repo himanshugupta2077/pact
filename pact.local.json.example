@@ -6,5 +6,9 @@
   "activityRoot": "/var/lib/pact/activity",
   "remoteDir": "/var/lib/pact",
   "timezone": "",
-  "allowedDeviceIds": []
+  "allowedDeviceIds": [],
+  "projectsFile": "",
+  "claudeDirs": [],
+  "projectRoots": [],
+  "rexSessionProjects": {}
 }

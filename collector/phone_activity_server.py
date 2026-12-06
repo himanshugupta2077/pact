@@ -297,6 +297,11 @@ class Classifier:
             for b in rules.get("buckets") or []
             if isinstance(b, dict) and b.get("id") and b.get("class") in self.class_ids
         }
+        self.bucket_name = {
+            str(b.get("id")): str(b.get("name") or b.get("id"))
+            for b in rules.get("buckets") or []
+            if isinstance(b, dict) and str(b.get("id")) in self.bucket_class
+        }
         categories = rules.get("categories")
         self.categories = categories if isinstance(categories, dict) else {}
         names = rules.get("names")
@@ -311,6 +316,20 @@ class Classifier:
             return target, True
         found = self.bucket_class.get(target)
         return (found, True) if found else (self.fallback, False)
+
+    def bucket_of(self, category: str) -> str:
+        """The bucket id, or the class id when the category sits on a class directly."""
+        target = self.categories.get(category)
+        if isinstance(target, str) and (target in self.bucket_class or target in self.class_ids):
+            return target
+        return self.fallback
+
+    def bucket_meta(self) -> list[dict]:
+        names = {c["id"]: c["name"] for c in self.classes}
+        rows = [{"id": b, "name": n, "class": self.bucket_class[b]} for b, n in self.bucket_name.items()]
+        # Time sorted onto a class itself shows as that class's general line.
+        rows += [{"id": c["id"], "name": names[c["id"]], "class": c["id"]} for c in self.classes]
+        return rows
 
     def name_of(self, category: str) -> str:
         name = self.names.get(category)
@@ -350,11 +369,16 @@ def build_view(root: Path, day: str, rules: dict) -> dict:
     class_totals = {c["id"]: 0.0 for c in sorter.classes}
     unsorted = 0.0
     categories: dict[str, float] = {}
+    bucket_totals: dict[str, float] = {}
     for data in device_days(root, day):
         per_class = {c["id"]: 0.0 for c in sorter.classes}
+        per_bucket: dict[str, float] = {}
         for category, seconds in data["by_category"]:
             klass, known = sorter.class_of(category)
             per_class[klass] += seconds
+            bucket = sorter.bucket_of(category)
+            per_bucket[bucket] = per_bucket.get(bucket, 0.0) + seconds
+            bucket_totals[bucket] = bucket_totals.get(bucket, 0.0) + seconds
             class_totals[klass] += seconds
             categories[category] = categories.get(category, 0.0) + seconds
             if not known:
@@ -368,6 +392,7 @@ def build_view(root: Path, day: str, rules: dict) -> dict:
                 "seconds": round(data["screen_seconds"], 1),
                 "updated_at": data.get("gathered_at"),
                 "classes": {key: round(value, 1) for key, value in per_class.items()},
+                "buckets": {key: round(value, 1) for key, value in per_bucket.items()},
             }
         )
     devices.sort(key=lambda d: (-d["seconds"], d["label"]))
@@ -420,6 +445,15 @@ def build_view(root: Path, day: str, rules: dict) -> dict:
             for category, seconds in top
         ],
         "week": week,
+        "buckets": [
+            dict(meta, seconds=round(bucket_totals.get(meta["id"], 0.0), 1))
+            for meta in sorter.bucket_meta()
+        ],
+        "category_buckets": {
+            category: sorter.bucket_of(category)
+            for category in sorted(sorter.categories)
+            if sorter.class_of(category)[1]
+        },
         # So the phone can sort its own live time without waiting for an upload.
         "category_classes": {
             category: sorter.class_of(category)[0]

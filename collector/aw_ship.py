@@ -280,6 +280,14 @@ def gather(
         hostname = "device"
     # Today stops at the current clock. A past day includes that whole day.
     as_of = now if day_start.date() == now.date() else day_end
+    refine = None
+    if platform == "macos":
+        try:
+            import context  # Mac only: Rex tabs, Claude transcripts, the project map
+
+            refine = context.load_resolver(pact_local.data()).refine
+        except Exception as exc:  # never block the upload on it
+            print(f"project lookup skipped: {exc}", file=sys.stderr)
     return aw_usage.build_report(
         device_id=device_id,
         hostname=hostname,
@@ -295,6 +303,7 @@ def gather(
         day_start=day_start,
         day_end=day_end,
         aw_version=str(info.get("version") or ""),
+        refine=refine,
     )
 
 
@@ -396,7 +405,7 @@ def install_agent() -> None:
     src = Path(__file__).resolve().parent
     dest = Path.home() / "Library" / "Application Support" / "pact-aw"
     dest.mkdir(parents=True, exist_ok=True)
-    for name in ("aw_ship.py", "aw_usage.py"):
+    for name in ("aw_ship.py", "aw_usage.py", "context.py"):
         (dest / name).write_text((src / name).read_text(encoding="utf-8"), encoding="utf-8")
     pact_local.install_beside(dest)
     script = dest / "aw_ship.py"
