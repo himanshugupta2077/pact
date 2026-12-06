@@ -105,6 +105,23 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(rep["screen_seconds"], 100.0)
         self.assertEqual(rep["engaged_seconds"], 0.0)
 
+    def test_editor_titles_stay_on_the_mac(self):
+        start = at(15)
+        rep = report(
+            windows={
+                "aw-watcher-window_mac.local": [
+                    event(start, 60, app="Sublime Text", title="hunter2-secret"),
+                    event(start + timedelta(seconds=60), 60, app="Ghostty", title="code"),
+                ]
+            },
+            afk={"aw-watcher-afk_mac.local": [event(start, 120, status="not-afk")]},
+        )
+        titles = {seg["app"]: seg["title"] for seg in rep["segments"]}
+        self.assertEqual(titles["Sublime Text"], "")
+        self.assertEqual(titles["Ghostty"], "code")
+        self.assertEqual(cat(rep, "app:sublime-text"), 60.0)
+        self.assertNotIn("hunter2", json.dumps(rep))
+
     def test_engaged_editor_counts(self):
         start = at(15)
         rep = report(

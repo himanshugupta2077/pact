@@ -161,6 +161,13 @@ SKIP_PACKAGES = frozenset({"com.android.systemui", "com.android.keyguard"})
 # Mac lock UI. Time here is not screen time, same idea as Pact's overlay.
 SKIP_APPS = frozenset({"loginwindow", "screensaverengine"})
 
+# Editors and password managers show pasted text, keys or secrets in the window
+# title. Their time still counts; the title never leaves this machine.
+PRIVATE_TITLE_APPS = frozenset({
+    "sublime-text", "textedit", "notes", "stickies", "bbedit", "coteditor",
+    "bitwarden", "1password", "1password-7", "keychain-access", "passwords",
+})
+
 # A stored event with duration 0 is a heartbeat the server has not closed.
 # Fill it forward only across a short gap. A long gap is a real stop
 # (the tab was left, or the watcher died), not hidden usage.
@@ -724,7 +731,7 @@ def build_report(
                 "end": iso(span.end),
                 "seconds": round(span.end - span.start, 1),
                 "app": span.app,
-                "title": span.title,
+                "title": "" if app_slug(span.app) in PRIVATE_TITLE_APPS else span.title,
                 "url": span.url,
                 "domain": span.domain,
                 "category": span.category,
