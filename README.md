@@ -4,7 +4,7 @@ Android app for the Nothing Phone 2, built from modules. Each one is switched on
 
 | Module | Id | What it does |
 |---|---|---|
-| Screen time | `screen-time` | Counts time per app and uploads the day to the VPS every 5 minutes |
+| Screen time | `screen-time` | Counts time per app, uploads the day to the VPS every 5 minutes, and shows today on every device (page and home-screen widget) |
 | Limits | `limits` | Daily limits and blocked hours for apps and groups (items 1–5 and 8 below) |
 | Websites | `websites` | Item 6 below |
 | Black and white | `black-and-white` | Item 7 below |
@@ -84,7 +84,7 @@ A new agent should read [collector/AGENT.md](collector/AGENT.md) before changing
 
 ## Mac screen time
 
-The phone still counts only itself. Other devices get screen time from [ActivityWatch](https://activitywatch.net/), which is already recording this Mac: frontmost app, idle, and Firefox or Zen tab URLs.
+Other devices get screen time from [ActivityWatch](https://activitywatch.net/), which is already recording this Mac: frontmost app, idle, and Firefox or Zen tab URLs.
 
 `collector/aw_ship.py` reads that local data, drops the lock screen, and counts a video (YouTube, JioHotstar, Netflix, and the same kind of app) even when you are not typing. Other apps count only while the keyboard or mouse is in use. Each run replaces today's file for this Mac on the toolkit VPS and refreshes the cross-device total.
 
@@ -103,6 +103,16 @@ On the VPS:
 `activityRoot` defaults to `/var/lib/pact/activity`. This machine's real path is `activityRoot` in `pact.local.json`.
 
 YouTube in a browser and the YouTube or JioHotstar apps use the same category name, so a later phone or laptop collector adds to the same total. Chrome and Safari count from the window title until their ActivityWatch browser extensions are installed.
+
+## Every device on the phone
+
+The screen-time page opens with **All devices**: today's total across the Mac, phone and tablet, split into Work, Personal and Time-pass the way the Mac menu bar sorts them, with each device's time. The **Pact screen time** home-screen widget shows the same day, with time-pass against its daily limit as the one bold number. It is black and white on purpose, because the home screen is.
+
+How it gets there:
+
+- The menu bar (mac-menu-toolkit) writes `screen-rules.json` beside `activityRoot` whenever its sorting changes: category -> bucket -> class, names, the time-pass limit. No titles, URLs or durations. The Mac stays the only place that decides.
+- The phone receiver answers `GET /summary?day=YYYY-MM-DD` with the same bearer token as uploads: totals per device and class, a week, and the category -> class map.
+- Pact fetches it after each upload and at unlock, and counts its own line from live usage, so the phone part never waits for an upload. Other devices show as of the last fetch.
 
 ## Nothing Phone
 

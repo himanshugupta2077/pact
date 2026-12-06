@@ -68,5 +68,90 @@ class StoreTests(unittest.TestCase):
             self.assertTrue((root / "summary" / "2026-09-26.json").is_file())
 
 
+def write_day(root: Path, device: str, day: str, platform: str, host: str, rows: dict) -> None:
+    folder = root / device
+    folder.mkdir(parents=True, exist_ok=True)
+    body = {
+        "schema": 1,
+        "device_id": device,
+        "hostname": host,
+        "device_name": host,
+        "platform": platform,
+        "day": day,
+        "gathered_at": day + "T12:00:00+05:30",
+        "screen_seconds": sum(rows.values()),
+        "by_category": [{"category": key, "seconds": value} for key, value in rows.items()],
+    }
+    (folder / f"{day}.json").write_text(json.dumps(body))
+
+
+RULES = {
+    "published_at": "2026-12-06T10:00:00+05:30",
+    "classes": [
+        {"id": "work", "name": "Work"},
+        {"id": "personal", "name": "Personal"},
+        {"id": "time-pass", "name": "Time-pass"},
+    ],
+    "buckets": [
+        {"id": "gaming", "name": "Gaming", "class": "time-pass"},
+        {"id": "communication", "name": "People", "class": "personal"},
+    ],
+    "categories": {"app:rex": "work", "app:brawl-stars": "gaming", "whatsapp": "communication"},
+    "names": {"app:rex": "Rex"},
+    "time_pass_limit_minutes": 45,
+}
+
+
+class SummaryTests(unittest.TestCase):
+    def test_splits_every_device_by_class(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_day(root, "mac-device-0001", "2026-12-06", "macos", "air.local", {"app:rex": 3600, "whatsapp": 600})
+            write_day(root, "phone-device-01", "2026-12-06", "android", "nothing_phone_2", {"app:brawl-stars": 1200, "app:pckt": 300})
+            write_day(root, "tab-device-0001", "2026-12-05", "android", "moto-tab-g62", {"app:readest": 900})
+            view = server.build_view(root, "2026-12-06", RULES)
+        classes = {c["id"]: c["seconds"] for c in view["classes"]}
+        self.assertEqual(classes, {"work": 3600, "personal": 900, "time-pass": 1200})
+        self.assertEqual(view["screen_seconds"], 5700)
+        self.assertEqual(view["unsorted_seconds"], 300)
+        self.assertEqual([d["label"] for d in view["devices"]], ["Mac", "Phone"])
+        self.assertEqual(view["devices"][1]["classes"]["time-pass"], 1200)
+        self.assertEqual(view["time_pass_limit_seconds"], 45 * 60)
+        self.assertEqual(view["top"][0], {"category": "app:rex", "name": "Rex", "class": "work", "seconds": 3600})
+        self.assertEqual(view["top"][-1]["name"], "Pckt")
+        self.assertEqual([w["day"] for w in view["week"]][-2:], ["2026-12-05", "2026-12-06"])
+        self.assertEqual(view["week"][-2]["classes"]["personal"], 900)
+        self.assertEqual(
+            view["category_classes"],
+            {"app:brawl-stars": "time-pass", "app:rex": "work", "whatsapp": "personal"},
+        )
+
+    def test_works_before_the_mac_publishes_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_day(root, "phone-device-01", "2026-12-06", "android", "nothing_phone_2", {"whatsapp": 60})
+            view = server.build_view(root, "2026-12-06", {})
+        self.assertEqual([c["id"] for c in view["classes"]], ["work", "personal", "time-pass"])
+        self.assertEqual(view["classes"][1]["seconds"], 60)
+        self.assertEqual(view["unsorted_seconds"], 60)
+
+    def test_rereads_a_changed_day_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_day(root, "phone-device-01", "2026-12-06", "android", "p", {"whatsapp": 60})
+            first = server.build_view(root, "2026-12-06", RULES)["screen_seconds"]
+            path = root / "phone-device-01" / "2026-12-06.json"
+            write_day(root, "phone-device-01", "2026-12-06", "android", "p", {"whatsapp": 120})
+            import os
+            os.utime(path, (path.stat().st_atime, path.stat().st_mtime + 5))
+            second = server.build_view(root, "2026-12-06", RULES)["screen_seconds"]
+        self.assertEqual((first, second), (60, 120))
+
+    def test_summary_needs_the_token(self):
+        self.assertTrue(server.authorized(TOKEN, "Bearer " + TOKEN))
+        self.assertFalse(server.authorized(TOKEN, ""))
+        self.assertFalse(server.authorized(TOKEN, "Bearer " + "b" * 24))
+
+
 if __name__ == "__main__":
     unittest.main()

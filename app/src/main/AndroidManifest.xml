@@ -90,6 +90,19 @@
                 android:value="Waits for the Mac to ask for the Wi-Fi hotspot" />
         </service>
 
+        <!-- Home-screen widget: today across every device. Pact pushes updates after each upload. -->
+        <receiver
+            android:name=".widget.ScreenWidget"
+            android:exported="false"
+            android:label="Pact screen time">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_screen_info" />
+        </receiver>
+
         <receiver
             android:name=".enforce.StartReceiver"
             android:exported="false">

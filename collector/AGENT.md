@@ -38,6 +38,10 @@ Schema is `1`. Mac files use `source` `activitywatch`. Phone files uploaded by P
 
 The phone receiver allowlist is `allowedDeviceIds` in `pact.local.json`. `install_phone_ship.py` writes that list to `<remoteDir>/allowed-devices`. With no list, any well-formed device id is accepted.
 
+## Reading it back
+
+`GET /summary?day=YYYY-MM-DD` on the receiver (same bearer token) returns that day across devices, split by class using `<remoteDir>/screen-rules.json`, which the Mac menu bar writes. A category missing from that map counts as Personal and is reported in `unsorted_seconds`. Pact on the phone and its widget read it.
+
 ## Counting rules (`aw_usage.py`)
 
 - One timeline. Overlapping events do not add. The event that started later wins.

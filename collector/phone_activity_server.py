@@ -5,6 +5,10 @@ Pact on the phone POSTs today's report here every few minutes. The process
 binds the Tailscale address only, so the public droplet IP does not see it.
 Tailscale already encrypts the path. A bearer token is the extra check.
 
+GET /summary?day=YYYY-MM-DD returns that day across every device, split into
+the classes the Mac menu bar decided (screen-rules.json beside the activity
+root, written by the Mac). Pact shows it on the phone and in its widget.
+
   python3 collector/phone_activity_server.py
 """
 
@@ -16,14 +20,19 @@ import os
 import re
 import subprocess
 import sys
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(os.environ.get("PACT_ACTIVITY_ROOT", "/var/lib/pact/activity"))
 TOKEN_PATH = Path(
     os.environ.get("PACT_PHONE_TOKEN", "/var/lib/pact/phone-upload-token")
 )
 PORT = int(os.environ.get("PACT_PHONE_PORT", "8765"))
+RULES_PATH = Path(
+    os.environ.get("PACT_SCREEN_RULES", str(ROOT.parent / "screen-rules.json"))
+)
 MAX_BYTES = 2_000_000
 DEVICE_RE = re.compile(r"^[A-Za-z0-9._:-]{8,80}$")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -198,15 +207,254 @@ def store_report(data: dict, root: Path = ROOT) -> dict:
     return rebuild_summary(root, day)
 
 
+# ---- GET /summary: one day across devices, split by class ----
+
+DEFAULT_CLASSES = [
+    {"id": "work", "name": "Work"},
+    {"id": "personal", "name": "Personal"},
+    {"id": "time-pass", "name": "Time-pass"},
+]
+FALLBACK_CLASS = "personal"
+WEEK_DAYS = 7
+TOP_ROWS = 8
+_day_cache: dict[str, tuple[float, dict]] = {}
+
+
+def authorized(token: str, authorization: str) -> bool:
+    return hmac.compare_digest(authorization or "", "Bearer " + token)
+
+
+def load_rules(path: Path = RULES_PATH) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _seconds(value: object) -> float:
+    try:
+        number = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if number > 0 else 0.0
+
+
+def read_day(path: Path) -> dict | None:
+    """The parts of one device day the summary needs, cached until the file changes."""
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    hit = _day_cache.get(str(path))
+    if hit and hit[0] == mtime:
+        return hit[1]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    slim = {
+        key: data.get(key)
+        for key in ("device_id", "hostname", "device_name", "platform", "gathered_at")
+    }
+    slim["screen_seconds"] = _seconds(data.get("screen_seconds"))
+    slim["by_category"] = [
+        (str(row.get("category") or "unknown"), _seconds(row.get("seconds")))
+        for row in data.get("by_category") or []
+        if isinstance(row, dict)
+    ]
+    _day_cache[str(path)] = (mtime, slim)
+    return slim
+
+
+def device_days(root: Path, day: str) -> list[dict]:
+    out = []
+    for folder in sorted(root.iterdir()) if root.is_dir() else []:
+        if not folder.is_dir() or folder.name == "summary":
+            continue
+        data = read_day(folder / f"{day}.json")
+        if data is not None:
+            out.append(data)
+    return out
+
+
+class Classifier:
+    """Looks a category up in the map the Mac published. Unknown counts as Personal."""
+
+    def __init__(self, rules: dict) -> None:
+        classes = [
+            {"id": str(c.get("id")), "name": str(c.get("name") or c.get("id"))}
+            for c in rules.get("classes") or []
+            if isinstance(c, dict) and c.get("id")
+        ]
+        self.classes = classes or [dict(c) for c in DEFAULT_CLASSES]
+        self.class_ids = {c["id"] for c in self.classes}
+        self.fallback = FALLBACK_CLASS if FALLBACK_CLASS in self.class_ids else self.classes[0]["id"]
+        self.bucket_class = {
+            str(b.get("id")): str(b.get("class"))
+            for b in rules.get("buckets") or []
+            if isinstance(b, dict) and b.get("id") and b.get("class") in self.class_ids
+        }
+        categories = rules.get("categories")
+        self.categories = categories if isinstance(categories, dict) else {}
+        names = rules.get("names")
+        self.names = names if isinstance(names, dict) else {}
+
+    def class_of(self, category: str) -> tuple[str, bool]:
+        """(class id, whether the Mac had sorted it)."""
+        target = self.categories.get(category)
+        if not isinstance(target, str):
+            return self.fallback, False
+        if target in self.class_ids:
+            return target, True
+        found = self.bucket_class.get(target)
+        return (found, True) if found else (self.fallback, False)
+
+    def name_of(self, category: str) -> str:
+        name = self.names.get(category)
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+        bare = category.split(":", 1)[1] if ":" in category else category
+        if category.startswith("site:"):
+            return bare
+        words = bare.replace("-", " ").strip()
+        return words[:1].upper() + words[1:] if words else category
+
+
+def device_label(data: dict, labels: dict) -> str:
+    device = str(data.get("device_id") or "")
+    custom = labels.get(device) if isinstance(labels, dict) else None
+    if isinstance(custom, str) and custom.strip():
+        return custom.strip()[:24]
+    platform = str(data.get("platform") or "").lower()
+    host = str(data.get("hostname") or "").lower()
+    if platform == "macos":
+        return "Mac"
+    if "tab" in host or "pad" in host:
+        return "Tablet"
+    if platform == "android":
+        return "Phone"
+    return str(data.get("device_name") or data.get("hostname") or "Device")[:24]
+
+
+def _shift(day: str, delta: int) -> str:
+    return (date.fromisoformat(day) + timedelta(days=delta)).isoformat()
+
+
+def build_view(root: Path, day: str, rules: dict) -> dict:
+    sorter = Classifier(rules)
+    labels = rules.get("device_labels") or {}
+    devices = []
+    class_totals = {c["id"]: 0.0 for c in sorter.classes}
+    unsorted = 0.0
+    categories: dict[str, float] = {}
+    for data in device_days(root, day):
+        per_class = {c["id"]: 0.0 for c in sorter.classes}
+        for category, seconds in data["by_category"]:
+            klass, known = sorter.class_of(category)
+            per_class[klass] += seconds
+            class_totals[klass] += seconds
+            categories[category] = categories.get(category, 0.0) + seconds
+            if not known:
+                unsorted += seconds
+        devices.append(
+            {
+                "id": data.get("device_id"),
+                "label": device_label(data, labels),
+                "name": data.get("device_name") or data.get("hostname"),
+                "platform": data.get("platform"),
+                "seconds": round(data["screen_seconds"], 1),
+                "updated_at": data.get("gathered_at"),
+                "classes": {key: round(value, 1) for key, value in per_class.items()},
+            }
+        )
+    devices.sort(key=lambda d: (-d["seconds"], d["label"]))
+    top = sorted(categories.items(), key=lambda item: (-item[1], item[0]))[:TOP_ROWS]
+
+    week = []
+    for offset in range(WEEK_DAYS - 1, -1, -1):
+        one = _shift(day, -offset)
+        totals = {c["id"]: 0.0 for c in sorter.classes}
+        for data in device_days(root, one):
+            for category, seconds in data["by_category"]:
+                totals[sorter.class_of(category)[0]] += seconds
+        week.append(
+            {
+                "day": one,
+                "seconds": round(sum(totals.values()), 1),
+                "classes": {key: round(value, 1) for key, value in totals.items()},
+            }
+        )
+
+    def minutes(key: str, default: int) -> int:
+        try:
+            value = int(rules.get(key) or default)
+        except (TypeError, ValueError):
+            value = default
+        return max(1, value)
+
+    return {
+        "schema": 1,
+        "day": day,
+        "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "rules_published_at": rules.get("published_at"),
+        "screen_seconds": round(sum(class_totals.values()), 1),
+        "unsorted_seconds": round(unsorted, 1),
+        "time_pass_class": "time-pass" if "time-pass" in sorter.class_ids else None,
+        "time_pass_limit_seconds": minutes("time_pass_limit_minutes", 60) * 60,
+        "screen_cap_seconds": minutes("screen_cap_minutes", 480) * 60,
+        "classes": [
+            {"id": c["id"], "name": c["name"], "seconds": round(class_totals[c["id"]], 1)}
+            for c in sorter.classes
+        ],
+        "devices": devices,
+        "top": [
+            {
+                "category": category,
+                "name": sorter.name_of(category),
+                "class": sorter.class_of(category)[0],
+                "seconds": round(seconds, 1),
+            }
+            for category, seconds in top
+        ],
+        "week": week,
+        # So the phone can sort its own live time without waiting for an upload.
+        "category_classes": {
+            category: sorter.class_of(category)[0]
+            for category in sorted(sorter.categories)
+            if sorter.class_of(category)[1]
+        },
+    }
+
+
 def make_handler(token: str):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def do_GET(self) -> None:  # noqa: N802
-            if self.path.split("?", 1)[0] != "/health":
+            parts = urlsplit(self.path)
+            if parts.path == "/health":
+                self._send(200, b"ok\n")
+                return
+            if parts.path != "/summary":
                 self._send(404, b"not found\n")
                 return
-            self._send(200, b"ok\n")
+            if not authorized(token, self.headers.get("Authorization") or ""):
+                self._send(401, b"unauthorized\n")
+                return
+            day = (parse_qs(parts.query).get("day") or [""])[0]
+            if not DAY_RE.match(day):
+                self._send(400, b"bad day\n")
+                return
+            try:
+                view = build_view(ROOT, day, load_rules())
+            except (OSError, ValueError):
+                self._send(500, b"summary failed\n")
+                return
+            body = json.dumps(view, ensure_ascii=False).encode("utf-8")
+            self._send(200, body, "application/json")
 
         def do_POST(self) -> None:  # noqa: N802
             if self.path.split("?", 1)[0] != "/activity":

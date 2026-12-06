@@ -84,7 +84,7 @@ class PhoneShip(private val context: Context) {
         return token
     }
 
-    private fun deviceId(): String {
+    fun deviceId(): String {
         val configured = BuildConfig.SHIP_DEVICE_ID.trim()
         if (configured.isNotEmpty()) return configured
         val file = File(context.filesDir, "ship/device-id")

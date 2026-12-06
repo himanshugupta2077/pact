@@ -1,5 +1,6 @@
 package app.pact
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -40,21 +42,31 @@ import app.pact.ui.theme.PactTheme
 import app.pact.util.hasAccessibility
 import app.pact.util.hasNotificationAccess
 import app.pact.util.hasUsageAccess
+import app.pact.widget.ScreenWidget
 
 class MainActivity : ComponentActivity() {
+    /** A page the widget asked for; the nav graph opens it once and clears it. */
+    private val openRequest = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) openRequest.value = intent?.getStringExtra(ScreenWidget.EXTRA_OPEN)
         setContent {
             PactTheme {
-                PactNav()
+                PactNav(openRequest.value) { openRequest.value = null }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(ScreenWidget.EXTRA_OPEN)?.let { openRequest.value = it }
     }
 }
 
 @Composable
-private fun PactNav() {
+private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
     val context = LocalContext.current
     val usageOk = remember { mutableStateOf(hasUsageAccess(context)) }
     val accessOk = remember { mutableStateOf(hasAccessibility(context)) }
@@ -72,6 +84,13 @@ private fun PactNav() {
         if (usageOk.value && accessOk.value) "home" else "setup"
     }
     val fade = tween<Float>(160)
+
+    LaunchedEffect(openRequest) {
+        if (openRequest == ScreenWidget.OPEN_SCREEN_TIME && startDest == "home") {
+            navController.navigate("screen-time") { launchSingleTop = true }
+        }
+        if (openRequest != null) onOpened()
+    }
 
     NavHost(navController = navController, startDestination = startDest) {
         composable(

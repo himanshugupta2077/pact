@@ -1,7 +1,10 @@
 package app.pact
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -28,8 +31,10 @@ import app.pact.helper.Helper
 import app.pact.hotspot.RelayService
 import app.pact.modules.Module
 import app.pact.modules.Modules
+import app.pact.ship.AllDevices
 import app.pact.ship.PhoneShip
 import app.pact.util.hasUsageAccess
+import app.pact.widget.ScreenWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,6 +105,20 @@ open class PactApp : Application() {
                 delay(4_000)
             }
         }
+        // The 5-minute upload loop stalls while the phone sleeps, so redraw the widget at unlock.
+        registerReceiver(
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    scope.launch {
+                        runCatching {
+                            ScreenWidget.updateAll(this@PactApp)
+                            ScreenWidget.refreshIfStale(this@PactApp)
+                        }
+                    }
+                }
+            },
+            IntentFilter(Intent.ACTION_USER_PRESENT),
+        )
         // A payment-app session left over from a crash or reboot: nothing is watching it now.
         BankMode.restore(this, "Pact restarted")
         scope.launch { BankMode.watch(this@PactApp) }
@@ -173,6 +192,7 @@ open class PactApp : Application() {
                 if (modules.isOn(Module.SCREEN_TIME)) {
                     runCatching { PhoneShip(this@PactApp).uploadToday() }
                         .onFailure { Log.w("PactShip", "upload failed: ${it.message}") }
+                    runCatching { AllDevices.refresh(this@PactApp) }
                 }
                 delay(5 * 60 * 1000L)
             }

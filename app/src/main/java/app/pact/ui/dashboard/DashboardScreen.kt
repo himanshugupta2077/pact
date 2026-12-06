@@ -56,6 +56,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pact.PactApp
+import app.pact.ship.AllDevices
+import app.pact.ship.AllDevicesDay
 import app.pact.ui.common.WeekBarChart
 import app.pact.ui.common.WeekPager
 import app.pact.ui.groups.GroupRow
@@ -99,6 +101,7 @@ data class DashboardState(
     val dailyMs: List<Long> = List(7) { 0L },
     val dailyUnlocks: List<Long> = List(7) { 0L },
     val todayIndex: Int = 0,
+    val allDevices: AllDevicesDay? = null,
 )
 
 class DashboardViewModel(private val app: PactApp) : ViewModel() {
@@ -123,6 +126,7 @@ class DashboardViewModel(private val app: PactApp) : ViewModel() {
     fun reload() {
         viewModelScope.launch(Dispatchers.IO) {
             _state.value = snapshot()
+            if (AllDevices.refresh(app)) _state.value = snapshot()
         }
     }
 
@@ -213,6 +217,7 @@ class DashboardViewModel(private val app: PactApp) : ViewModel() {
             dailyMs = dailyMs,
             dailyUnlocks = dailyUnlocks,
             todayIndex = weekdayIndexMonday(startOfDayMs()),
+            allDevices = AllDevices.live(app),
         )
     }
 
@@ -320,8 +325,11 @@ fun DashboardScreen(
             )
         }
 
+        AllDevicesCard(state.allDevices)
+        Spacer(Modifier.height(28.dp))
+
         Text(
-            "Screen time today",
+            "This phone today",
             style = MaterialTheme.typography.headlineLarge,
             color = scheme.onBackground,
             textAlign = TextAlign.Center,
