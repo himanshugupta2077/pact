@@ -2,6 +2,7 @@
   "uploadUrl": "http://pact.example:8765/activity",
   "phoneDeviceId": "",
   "phoneHostname": "",
+  "macAlertUrl": "",
   "ssh": "pact@pact-host",
   "activityRoot": "/var/lib/pact/activity",
   "remoteDir": "/var/lib/pact",

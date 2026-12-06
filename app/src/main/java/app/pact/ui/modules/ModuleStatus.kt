@@ -2,7 +2,9 @@ package app.pact.ui.modules
 
 import android.content.Context
 import android.provider.Settings
+import app.pact.BuildConfig
 import app.pact.PactApp
+import app.pact.macalert.MacAlert
 import app.pact.enforce.BankMode
 import app.pact.enforce.KillSwitch
 import app.pact.enforce.PactAdmin
@@ -89,6 +91,19 @@ object ModuleStatuses {
                 !Helper.isRunning(app) -> ModuleStatus(Tone.WATCH, "Watching", "· helper not running")
                 else -> ModuleStatus(Tone.GOOD, "Watching", "for the Mac")
             }
+        }
+        Module.MAC_ALERTS -> macAlerts(app)
+    }
+
+    private fun macAlerts(app: PactApp): ModuleStatus {
+        if (BuildConfig.MAC_ALERT_URL.isBlank()) return ModuleStatus(Tone.WATCH, "No Mac address", "· macAlertUrl in pact.local.json")
+        if (!MacAlert.hasToken(app)) return ModuleStatus(Tone.BAD, "No token", "· files/macalert/token")
+        val (ok, fail, note) = MacAlert.lastResult(app)
+        val now = System.currentTimeMillis()
+        return when {
+            fail > ok -> ModuleStatus(Tone.WATCH, note.replaceFirstChar { it.uppercase() }, "· ${agoText((now - fail) / 60_000L)}")
+            ok > 0L -> ModuleStatus(Tone.GOOD, "Sent", agoText((now - ok) / 60_000L))
+            else -> ModuleStatus(Tone.GOOD, "Waiting", "for Instagram")
         }
     }
 

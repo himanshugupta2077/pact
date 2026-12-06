@@ -57,6 +57,7 @@ import app.pact.PactApp
 import app.pact.enforce.PactAdmin
 import app.pact.helper.Helper
 import app.pact.hotspot.Relay
+import app.pact.macalert.MacAlert
 import app.pact.modules.Module
 import app.pact.ui.common.LockedNote
 import app.pact.ui.common.SwitchRow
@@ -337,4 +338,14 @@ fun HotspotContent(app: PactApp) {
     Spacer(Modifier.height(16.dp))
     Heading("Recent")
     LogLines(Relay.tail(context, 25).lines().filter { it.isNotBlank() }.reversed())
+}
+
+@Composable
+fun MacAlertsContent(app: PactApp) {
+    val context = LocalContext.current
+    Heading("How it works")
+    Body("Each Instagram notification goes to the Mac over Tailscale and is cleared from the phone at once. The Mac keeps the list of people to watch and shows a banner with a sound only for them. While the Mac is asleep or away, up to 50 wait here for 12 hours. The log below has no message text.")
+    Spacer(Modifier.height(16.dp))
+    Heading("Recent")
+    LogLines(ModuleLog.tail(context, MacAlert.MODULE, 20))
 }

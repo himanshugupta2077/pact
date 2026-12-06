@@ -4,6 +4,8 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import app.pact.PactApp
+import app.pact.macalert.MacAlert
+import app.pact.modules.Module
 
 class PactNotificationListener : NotificationListenerService() {
 
@@ -29,6 +31,11 @@ class PactNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val app = application as? PactApp ?: return
+        // Instagram posts only so the Mac hears about it: send it, then clear it here.
+        if (sbn.packageName in MacAlert.PACKAGES && app.modules.isOn(Module.MAC_ALERTS)) {
+            MacAlert.forward(app, sbn)
+            runCatching { cancelNotification(sbn.key) }
+        }
         if (app.engine.shouldBlock(sbn.packageName)) {
             runCatching { cancelNotification(sbn.key) }
         }

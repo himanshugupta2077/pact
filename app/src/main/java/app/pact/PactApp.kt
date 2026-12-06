@@ -194,6 +194,7 @@ open class PactApp : Application() {
                         .onFailure { Log.w("PactShip", "upload failed: ${it.message}") }
                     runCatching { AllDevices.refresh(this@PactApp) }
                 }
+                if (modules.isOn(Module.MAC_ALERTS)) app.pact.macalert.MacAlert.flush(this@PactApp)
                 delay(5 * 60 * 1000L)
             }
         }

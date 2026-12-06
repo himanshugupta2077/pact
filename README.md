@@ -12,6 +12,7 @@ Android app for the Nothing Phone 2, built from modules. Each one is switched on
 | Protection | `protection` | Items 9 and 10 below |
 | Helper | `helper` | Pact's own shell-level helper (replaces Shizuku, which BHIM flags as a rooting app) |
 | Hotspot | `hotspot` | The Mac's hotspot relay (LAN :8080, ntfy, Bluetooth), moved in from mac-menu-toolkit |
+| Instagram to Mac | `mac-alerts` | Sends each Instagram notification to the Mac over Tailscale and clears it on the phone. The Mac (mac-menu-toolkit, Instagram alerts) decides who to alert for. Needs `macAlertUrl` in `pact.local.json` and the Mac's token in `files/macalert/token` (below) |
 
 ### Helper
 
@@ -20,6 +21,17 @@ Android 16 lets only the system or the adb shell start Wi-Fi tethering. Pact pai
 It stops at reboot and when payment mode turns USB debugging off. Pact starts it again when Wi-Fi comes up, after payment mode, every 5 minutes, and on a hotspot request. Starting needs Wi-Fi and Developer options on. Over USB, `pact-unlock helper` starts it without Wi-Fi. A reinstall changes the APK path, so the old helper exits and Pact starts a new one.
 
 Plan and critic notes: [modules-plan.md](modules-plan.md).
+
+### Instagram to Mac
+
+Set `macAlertUrl` to the Mac's Tailscale name, `http://<mac>.<tailnet>.ts.net:47290/instagram` (the name, not the 100.x address: with Tailscale off, a carrier can hand out that range too). Then give the phone the Mac's token, once:
+
+```bash
+"$HOME/Applications/Mac menu toolkit.app/Contents/MacOS/MacMenuToolkit" --instagram-token \
+  | adb shell "run-as app.pact sh -c 'mkdir -p files/macalert && cat > files/macalert/token && chmod 600 files/macalert/token'"
+```
+
+Instagram needs its notification permission. Set its channels to Silent in Settings so nothing buzzes before Pact clears them.
 
 ### Limits and the rest
 

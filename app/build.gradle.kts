@@ -37,6 +37,7 @@ android {
         buildConfigField("String", "SHIP_UPLOAD_URL", asBuildConfigString(pactLocalText(pactLocalValues, "uploadUrl")))
         buildConfigField("String", "SHIP_DEVICE_ID", asBuildConfigString(pactLocalText(pactLocalValues, "phoneDeviceId")))
         buildConfigField("String", "SHIP_HOSTNAME", asBuildConfigString(pactLocalText(pactLocalValues, "phoneHostname")))
+        buildConfigField("String", "MAC_ALERT_URL", asBuildConfigString(pactLocalText(pactLocalValues, "macAlertUrl")))
     }
 
     buildTypes {
@@ -46,6 +47,7 @@ android {
                 matchingFallbacks += "debug"
                 val values = pactLocal(tabletConfig)
                 buildConfigField("String", "SHIP_DEVICE_ID", asBuildConfigString(""))
+                buildConfigField("String", "MAC_ALERT_URL", asBuildConfigString(""))
                 mapOf("SHIP_UPLOAD_URL" to "uploadUrl",
                     "SHIP_HOSTNAME" to "phoneHostname").forEach { (field, key) ->
                     val value = pactLocalText(values, key)

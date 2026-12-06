@@ -16,6 +16,7 @@ enum class Module(val id: String, val title: String, val blurb: String, val defa
     PROTECTION("protection", "Protection", "Keeps Pact's accessibility service on and stops Pact being uninstalled.", true),
     HELPER("helper", "Helper", "Pact's own shell-level helper, started over wireless debugging. Replaces Shizuku.", true),
     HOTSPOT("hotspot", "Hotspot", "Turns the Wi-Fi hotspot on when the Mac loses internet.", true),
+    MAC_ALERTS("mac-alerts", "Instagram to Mac", "Sends Instagram notifications to the Mac, which alerts you for the people it watches, and clears them here.", true),
     ;
 
     companion object {
