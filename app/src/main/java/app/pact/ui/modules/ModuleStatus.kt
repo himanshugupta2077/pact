@@ -81,7 +81,8 @@ object ModuleStatuses {
             Helper.isRunning(app) -> ModuleStatus(Tone.GOOD, "Running")
             !Helper.isPaired(app) -> ModuleStatus(Tone.BAD, "Not paired", "· pact-unlock pair")
             BankMode.isActive(app) -> ModuleStatus(Tone.ACTIVE, "Paused", "for payment mode")
-            !Helper.onWifi(app) -> ModuleStatus(Tone.WATCH, "Waiting", "for Wi-Fi")
+            Helper.localPortOpen() -> ModuleStatus(Tone.WATCH, "Starting", "over adb port ${Helper.LOCAL_PORT}")
+            !Helper.onWifi(app) -> ModuleStatus(Tone.BAD, "Waiting", "for Wi-Fi or pact-unlock helper (after a restart)")
             else -> ModuleStatus(Tone.WATCH, "Starting")
         }
         Module.HOTSPOT -> {

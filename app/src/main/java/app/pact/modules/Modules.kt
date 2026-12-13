@@ -63,7 +63,13 @@ class Modules(
         } else {
             prefs.edit().putBoolean(module.id, on).apply()
         }
+        val was = _state.value[module]
         _state.value = read()
+        if (was != on) {
+            app.pact.util.ModuleLog.log(
+                context, "modules", "${module.id} ${if (on) "on" else "off"} from ${if (bypassLock) "the Mac" else "the phone"}",
+            )
+        }
         return true
     }
 }

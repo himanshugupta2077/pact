@@ -18,7 +18,9 @@ Android app for the Nothing Phone 2, built from modules. Each one is switched on
 
 Android 16 lets only the system or the adb shell start Wi-Fi tethering. Pact pairs once with the phone's own wireless debugging (`pact-unlock pair`), then starts `app.pact.helper.HelperMain` with `app_process` over that connection: wireless debugging is on for a few seconds and off again. The helper listens on 127.0.0.1:47231, answers only requests with Pact's token, and knows `ping`, `tether on|off` and `exit`.
 
-It stops at reboot and when payment mode turns USB debugging off. Pact starts it again when Wi-Fi comes up, after payment mode, every 5 minutes, and on a hotspot request. Starting needs Wi-Fi and Developer options on. Over USB, `pact-unlock helper` starts it without Wi-Fi. A reinstall changes the APK path, so the old helper exits and Pact starts a new one.
+It stops at reboot, when payment mode or the kill switch turns USB debugging off, and on reinstall (the APK path changes, so the old helper exits). Pact starts it again after payment mode, every 5 minutes, and on a hotspot request.
+
+Starts do not need Wi-Fi. The first start over wireless debugging (or `pact-unlock helper` over USB) also opens adbd's plain TCP port 5555, as `adb tcpip 5555` does. That port stays open through payment mode and the kill switch until the phone restarts, and Pact starts the helper through 127.0.0.1:5555 with its own adb key, so the hotspot comes on with Wi-Fi off and the phone locked. adbd still asks for key approval on that port, but it listens on every interface, so a stranger on the same Wi-Fi can raise an "Allow USB debugging?" prompt: refuse it. After a reboot the port is closed until the phone is on Wi-Fi once or `pact-unlock helper` runs over USB.
 
 Plan and critic notes: [modules-plan.md](modules-plan.md).
 
@@ -83,7 +85,7 @@ tools/pact-unlock allow-site youtube.com instagram.com   # stop blocking sites i
 tools/pact-unlock status               # lock, admin, helper, every module
 tools/pact-unlock module limits on      # switch a module
 tools/pact-unlock pair                  # pair the helper with wireless debugging (once)
-tools/pact-unlock helper                # start the helper over USB
+tools/pact-unlock helper                # start the helper over USB, open port 5555
 tools/pact-unlock hotspot on            # test the hotspot through the helper
 tools/pact-unlock release  # drop the device admin so `adb uninstall app.pact` works
 ```

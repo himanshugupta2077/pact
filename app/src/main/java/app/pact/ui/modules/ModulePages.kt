@@ -291,7 +291,7 @@ fun PaymentContent(app: PactApp) {
     val apps by app.focus.paymentApps.collectAsStateWithLifecycle()
     Body("While one of these is in front, Pact switches off accessibility services, Developer options and USB and wireless debugging. It puts back exactly what was on when you leave, after 20 minutes, or when the screen goes off. Up to 30 minutes a day.")
     Spacer(Modifier.height(8.dp))
-    Body("The helper stops with USB debugging and starts again on its own once you're back on Wi-Fi.")
+    Body("The helper stops with USB debugging and starts again on its own when you leave, no Wi-Fi needed.")
     Spacer(Modifier.height(16.dp))
     Heading("Payment apps")
     val installed = apps.filter { runCatching { app.packageManager.getPackageInfo(it, 0) }.isSuccess }
@@ -320,9 +320,9 @@ fun ProtectionContent(app: PactApp, onOpenSetup: () -> Unit) {
 fun HelperContent(app: PactApp) {
     val context = LocalContext.current
     Heading("How it works")
-    Body("Android lets only the system or the adb shell turn the hotspot on. The helper is a small process with adb-shell rights. Pact starts it by switching wireless debugging on for a few seconds, connecting to the phone itself with its paired key, then switching it off again.")
+    Body("Android lets only the system or the adb shell turn the hotspot on. The helper is a small process with adb-shell rights. Pact starts it by connecting to the phone's own adb with its key: over adb port 5555 when that is open, otherwise by switching wireless debugging on for a few seconds, which Android allows only on Wi-Fi.")
     Spacer(Modifier.height(8.dp))
-    Body("It answers only Pact, knows only a few commands (hotspot on, off), and stops at reboot or when payment mode turns USB debugging off. Pact starts it again whenever it's on Wi-Fi.")
+    Body("It answers only Pact, knows only a few commands (hotspot on, off), and stops at reboot or when payment mode turns USB debugging off. Pact starts it again on its own. Port 5555 stays open until the phone restarts, so after a restart the first start needs Wi-Fi once or pact-unlock helper over USB.")
     Spacer(Modifier.height(16.dp))
     FactRow("Paired", if (Helper.isPaired(context)) "Yes" else "No: run pact-unlock pair", if (Helper.isPaired(context)) Tone.GOOD else Tone.BAD)
     Spacer(Modifier.height(16.dp))

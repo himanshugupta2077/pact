@@ -158,6 +158,7 @@ public class RelayService extends Service {
         new Thread(() -> {
         BluetoothAdapter adapter = getSystemService(BluetoothManager.class).getAdapter();
         Relay.log(RelayService.this, "started: helper " + Hotspot.helperState(RelayService.this)
+                + ", adb port " + app.pact.helper.Helper.LOCAL_PORT + (app.pact.helper.Helper.INSTANCE.localPortOpen() ? " open" : " CLOSED (helper needs Wi-Fi or USB to start)")
                 + ", bluetooth " + (adapter != null && adapter.isEnabled() ? "on" : "OFF")
                 + ", nearby devices " + (RelayService.this.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED ? "allowed" : "NOT allowed")
                 + ", battery " + (getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(RelayService.this.getPackageName()) ? "unrestricted" : "OPTIMISED (may be killed)")
@@ -319,7 +320,9 @@ public class RelayService extends Service {
                             Relay.log(this, "ntfy: skipped \"" + event.optString("message") + "\" (" + age + " s old)");
                             continue;
                         }
-                        act(event.optString("message"), "ntfy");
+                        // On its own thread, so a slow helper start doesn't stall the stream.
+                        String message = event.optString("message");
+                        new Thread(() -> act(message, "ntfy")).start();
                     }
                 } finally {
                     c.disconnect();

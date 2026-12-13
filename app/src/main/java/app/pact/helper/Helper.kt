@@ -22,6 +22,10 @@ import java.util.concurrent.TimeUnit
  * Starts and talks to [HelperMain]. Start = switch wireless debugging on for a few
  * seconds, connect to the phone's own adbd with Pact's paired key, launch the helper with
  * app_process, switch wireless debugging back off. Needs Wi-Fi and a one-time pairing.
+ *
+ * Off Wi-Fi it uses adb's plain TCP port on 127.0.0.1 instead. That port stays open from
+ * the first start (or `pact-unlock helper`) until the phone restarts, through payment mode
+ * and the kill switch, so the helper comes back on mobile data alone.
  */
 object Helper {
     private const val TAG = "PactHelper"
@@ -110,17 +114,52 @@ object Helper {
     @Synchronized
     fun ensureRunning(context: Context, reason: String): String {
         if (isRunning(context)) return "running"
-        val why = when {
+        val blocked = when {
             BankMode.isActive(context) -> "waiting: payment mode is on"
             app.pact.enforce.KillSwitch.isOn(context) -> "waiting: kill switch is on"
-            !isPaired(context) -> "not paired: run pact-unlock pair from the Mac"
-            !onWifi(context) -> "waiting for Wi-Fi"
             else -> null
         }
-        if (why != null) {
-            if (why != lastNote(context)) note(context, why)
-            return why
+        if (blocked != null) return wait(context, blocked)
+        // adb's own TCP port needs no Wi-Fi: first choice whenever it is open. Right after
+        // payment mode or the kill switch adbd is still restarting, so give it a few seconds.
+        val adbOn = Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+        if (localPortOpen() || (adbOn && waitForPort(6_000))) {
+            val result = startLocal(context, reason)
+            if (result == "started") return result
+            if (!onWifi(context)) return result
         }
+        val why = when {
+            !isPaired(context) -> "not paired: run pact-unlock pair from the Mac"
+            !onWifi(context) -> "waiting for Wi-Fi (adb port $LOCAL_PORT is closed until pact-unlock helper or Wi-Fi opens it)"
+            else -> null
+        }
+        if (why != null) return wait(context, why)
+        return startOverWifi(context, reason)
+    }
+
+    private fun wait(context: Context, why: String): String {
+        if (why != lastNote(context)) note(context, why)
+        return why
+    }
+
+    /** Over adb's plain TCP port on 127.0.0.1, with Pact's key. Works on mobile data alone. */
+    private fun startLocal(context: Context, reason: String): String = try {
+        Manager(context).use { m ->
+            if (!m.connect("127.0.0.1", LOCAL_PORT)) throw IllegalStateException("adb port $LOCAL_PORT refused Pact's key")
+            launch(context, m)
+        }
+        answered(context, "$reason, adb port $LOCAL_PORT")
+    } catch (e: Exception) {
+        val text = "start over adb port $LOCAL_PORT failed ($reason): ${e.message ?: e.javaClass.simpleName}"
+        note(context, text)
+        text
+    }
+
+    /**
+     * Over wireless debugging, which Android allows only on Wi-Fi. While connected it also
+     * opens adb's TCP port (as `adb tcpip` does), so later starts need no Wi-Fi until a reboot.
+     */
+    private fun startOverWifi(context: Context, reason: String): String {
         val resolver = context.contentResolver
         val dev = Settings.Global.getInt(resolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0)
         val wifiAdb = Settings.Global.getInt(resolver, ADB_WIFI, 0)
@@ -128,25 +167,32 @@ object Helper {
         try {
             if (dev == 0) Settings.Global.putInt(resolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)
             if (wifiAdb == 0) Settings.Global.putInt(resolver, ADB_WIFI, 1)
-            val command = startCommand(context)
             Manager(context).use { m ->
                 if (!connect(context, m)) throw IllegalStateException("could not reach wireless debugging")
-                m.openStream("shell:$command").use { stream ->
-                    val input = stream.openInputStream()
-                    val buf = ByteArray(512)
-                    // The stream reports "closed" instead of end of data once the command ends.
-                    runCatching { while (input.read(buf) >= 0) Unit }
+                if (!localPortOpen()) {
+                    // adbd answers, then restarts listening on the port; this connection ends.
+                    runCatching { m.openStream("tcpip:$LOCAL_PORT").use { drain(it, m, "restarting") } }
+                    note(context, "asked adb to open port $LOCAL_PORT")
+                } else {
+                    launch(context, m)
+                    return answered(context, reason)
                 }
             }
-            repeat(20) {
-                if (request(context, "ping", 1_000)?.startsWith("ok ") == true) {
-                    note(context, "helper started ($reason)")
-                    return "started"
+            repeat(40) {
+                if (localPortOpen()) {
+                    Thread.sleep(500)
+                    val result = startLocal(context, reason)
+                    if (result == "started") return result
+                    // Pact's key is trusted over TLS but not on the plain port: use TLS once more.
+                    Manager(context).use { m ->
+                        if (!connect(context, m)) throw IllegalStateException("could not reach wireless debugging after opening port $LOCAL_PORT")
+                        launch(context, m)
+                    }
+                    return answered(context, reason)
                 }
                 Thread.sleep(250)
             }
-            note(context, "helper did not answer after start ($reason)")
-            return "did not answer"
+            throw IllegalStateException("adb port $LOCAL_PORT did not open")
         } catch (e: Exception) {
             val text = "start failed ($reason): ${e.message ?: e.javaClass.simpleName}"
             note(context, text)
@@ -157,6 +203,67 @@ object Helper {
             starting = false
         }
     }
+
+    /** Runs the start command on an open adb connection. */
+    private fun launch(context: Context, m: Manager) {
+        m.openStream("shell:${startCommand(context)}").use { drain(it, m, "started") }
+    }
+
+    /**
+     * Reads a stream until [until] shows up or it ends. On the plain TCP port adbd can leave
+     * the stream open after the command ends, so after 8 s the connection is closed instead.
+     */
+    private fun drain(stream: io.github.muntashirakon.adb.AdbStream, m: Manager, until: String? = null) {
+        val input = stream.openInputStream()
+        val guard = Thread {
+            try {
+                Thread.sleep(8_000)
+                runCatching { m.close() }
+            } catch (_: InterruptedException) {
+            }
+        }.apply { isDaemon = true; start() }
+        val seen = StringBuilder()
+        val buf = ByteArray(512)
+        runCatching {
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                seen.append(String(buf, 0, n))
+                if (until != null && seen.contains(until)) break
+            }
+        }
+        guard.interrupt()
+    }
+
+    /** Waits up to 5 s for the new helper to answer. */
+    private fun answered(context: Context, reason: String): String {
+        repeat(20) {
+            if (request(context, "ping", 1_000)?.startsWith("ok ") == true) {
+                note(context, "helper started ($reason)")
+                return "started"
+            }
+            Thread.sleep(250)
+        }
+        note(context, "helper did not answer after start ($reason)")
+        return "did not answer"
+    }
+
+    /** adb's plain TCP port, open from `adb tcpip` until the phone restarts. */
+    const val LOCAL_PORT = 5555
+
+    private fun waitForPort(ms: Long): Boolean {
+        val until = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < until) {
+            if (localPortOpen()) return true
+            Thread.sleep(500)
+        }
+        return false
+    }
+
+    fun localPortOpen(): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), LOCAL_PORT), 500) }
+        true
+    }.getOrDefault(false)
 
     /** adbd publishes its TLS port in a property; mDNS discovery is the slower fallback. */
     private fun connect(context: Context, m: Manager): Boolean {
