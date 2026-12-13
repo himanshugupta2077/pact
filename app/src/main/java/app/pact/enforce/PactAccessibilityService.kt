@@ -64,6 +64,7 @@ class PactAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         overlay = BlockOverlay(this) { goHome() }
         media = (application as? PactApp)?.media ?: MediaSilencer(this)
         sites = SiteBlocker(this)
@@ -81,7 +82,10 @@ class PactAccessibilityService : AccessibilityService() {
         ) {
             return
         }
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) noteScreen(event)
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (AdbPrompt.handle(this, event)) return
+            noteScreen(event)
+        }
         enforce(force = false)
     }
 
@@ -127,6 +131,7 @@ class PactAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         handler.removeCallbacks(tick)
         handler.removeCallbacks(hideRunnable)
         getSystemService(CameraManager::class.java)?.unregisterAvailabilityCallback(cameraCallback)
@@ -468,6 +473,11 @@ class PactAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        /** The connected service, for the Quick Settings hotspot fallback. */
+        @Volatile
+        var instance: PactAccessibilityService? = null
+            private set
+
         private const val SETTINGS = "com.android.settings"
 
         /** Text on the Settings pages that, next to Pact's name, can switch it off. */

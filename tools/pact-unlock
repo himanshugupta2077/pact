@@ -5,7 +5,7 @@
 #   pact-unlock limits on|off   app and group time limits block apps, or only count time
 #   pact-unlock module <id> on|off   switch a module (status lists them)
 #   pact-unlock pair        pair Pact's helper with wireless debugging (once)
-#   pact-unlock helper      start the helper now over USB (and open adb port 5555 for later starts)
+#   pact-unlock helper      start the helper now over USB (and open adb port 47235 for later starts)
 #   pact-unlock hotspot on|off   turn the Wi-Fi hotspot on or off through the helper
 #   pact-unlock status      lock, device admin, helper and every module
 #   pact-unlock release     switch off the device admin so `adb uninstall app.pact` works
@@ -46,8 +46,9 @@ if [ "$action" = HELPER_COMMAND ]; then
   # Pact hands over the start command; running it from the Mac's adb needs no Wi-Fi.
   case "$data" in refused*|"") echo "${data:-$out}"; exit 1 ;; esac
   # Opens adb's TCP port (until the phone restarts) so Pact can restart the helper on mobile data.
-  if [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" != 5555 ]; then
-    adb tcpip 5555 >/dev/null && sleep 2 && adb wait-for-device
+  # Must match Helper.LOCAL_PORT.
+  if [ "$(adb shell getprop service.adb.tcp.port | tr -d '\r')" != 47235 ]; then
+    adb tcpip 47235 >/dev/null && sleep 2 && adb wait-for-device
   fi
   adb shell "$data" && sleep 1 && adb shell am broadcast -n app.pact/.enforce.UsbControl -a app.pact.HELPER |
     python3 -c 'import re,sys; m=re.search(r"data=\"(.*)\"", sys.stdin.read(), re.S); print("helper:", m.group(1) if m else "?")'

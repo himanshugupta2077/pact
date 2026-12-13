@@ -248,8 +248,11 @@ object Helper {
         return "did not answer"
     }
 
-    /** adb's plain TCP port, open from `adb tcpip` until the phone restarts. */
-    const val LOCAL_PORT = 5555
+    /**
+     * adb's plain TCP port, open from `adb tcpip` until the phone restarts. Not the standard
+     * 5555, which mass scanners probe; adbd still listens on every interface (see AdbPrompt).
+     */
+    const val LOCAL_PORT = 47235
 
     private fun waitForPort(ms: Long): Boolean {
         val until = System.currentTimeMillis() + ms
@@ -283,7 +286,10 @@ object Helper {
     fun onWifi(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
         return cm.allNetworks.any { n ->
-            cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            val caps = cm.getNetworkCapabilities(n) ?: return@any false
+            // Android 16 lists the phone's own hotspot as a Wi-Fi "local network": not a Wi-Fi join.
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                !(Build.VERSION.SDK_INT >= 35 && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK))
         }
     }
 

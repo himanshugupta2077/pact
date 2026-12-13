@@ -20,7 +20,9 @@ Android 16 lets only the system or the adb shell start Wi-Fi tethering. Pact pai
 
 It stops at reboot, when payment mode or the kill switch turns USB debugging off, and on reinstall (the APK path changes, so the old helper exits). Pact starts it again after payment mode, every 5 minutes, and on a hotspot request.
 
-Starts do not need Wi-Fi. The first start over wireless debugging (or `pact-unlock helper` over USB) also opens adbd's plain TCP port 5555, as `adb tcpip 5555` does. That port stays open through payment mode and the kill switch until the phone restarts, and Pact starts the helper through 127.0.0.1:5555 with its own adb key, so the hotspot comes on with Wi-Fi off and the phone locked. adbd still asks for key approval on that port, but it listens on every interface, so a stranger on the same Wi-Fi can raise an "Allow USB debugging?" prompt: refuse it. After a reboot the port is closed until the phone is on Wi-Fi once or `pact-unlock helper` runs over USB.
+Starts do not need Wi-Fi. The first start over wireless debugging (or `pact-unlock helper` over USB) also opens adbd's plain TCP port 47235, as `adb tcpip 47235` does (not the standard 5555, which mass scanners probe). That port stays open through payment mode and the kill switch until the phone restarts, and Pact starts the helper through 127.0.0.1:47235 with its own adb key, so the hotspot comes on with Wi-Fi off and the phone locked. adbd still asks for key approval on that port, but it listens on every interface, so someone on the same network could raise an "Allow USB debugging?" prompt. With no USB cable in, Pact's accessibility service taps Cancel on that prompt and logs it to `helper.log`; with a cable in it leaves it for you. After a reboot the port is closed until the phone is on Wi-Fi once or `pact-unlock helper` runs over USB.
+
+When the helper can't start or answer (mainly after a reboot, before the port is open), Pact taps the Hotspot tile in Quick Settings with its accessibility service instead: it wakes the screen, allows Quick Settings on the lock screen for those few seconds, taps the tile, then turns that setting back off and locks the screen again. No unlock needed. It does not work during payment mode or the kill switch, which switch accessibility off.
 
 Plan and critic notes: [modules-plan.md](modules-plan.md).
 
@@ -85,7 +87,7 @@ tools/pact-unlock allow-site youtube.com instagram.com   # stop blocking sites i
 tools/pact-unlock status               # lock, admin, helper, every module
 tools/pact-unlock module limits on      # switch a module
 tools/pact-unlock pair                  # pair the helper with wireless debugging (once)
-tools/pact-unlock helper                # start the helper over USB, open port 5555
+tools/pact-unlock helper                # start the helper over USB, open port 47235
 tools/pact-unlock hotspot on            # test the hotspot through the helper
 tools/pact-unlock release  # drop the device admin so `adb uninstall app.pact` works
 ```

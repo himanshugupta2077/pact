@@ -320,9 +320,9 @@ fun ProtectionContent(app: PactApp, onOpenSetup: () -> Unit) {
 fun HelperContent(app: PactApp) {
     val context = LocalContext.current
     Heading("How it works")
-    Body("Android lets only the system or the adb shell turn the hotspot on. The helper is a small process with adb-shell rights. Pact starts it by connecting to the phone's own adb with its key: over adb port 5555 when that is open, otherwise by switching wireless debugging on for a few seconds, which Android allows only on Wi-Fi.")
+    Body("Android lets only the system or the adb shell turn the hotspot on. The helper is a small process with adb-shell rights. Pact starts it by connecting to the phone's own adb with its key: over adb port ${Helper.LOCAL_PORT} when that is open, otherwise by switching wireless debugging on for a few seconds, which Android allows only on Wi-Fi.")
     Spacer(Modifier.height(8.dp))
-    Body("It answers only Pact, knows only a few commands (hotspot on, off), and stops at reboot or when payment mode turns USB debugging off. Pact starts it again on its own. Port 5555 stays open until the phone restarts, so after a restart the first start needs Wi-Fi once or pact-unlock helper over USB.")
+    Body("It answers only Pact, knows only a few commands (hotspot on, off), and stops at reboot or when payment mode turns USB debugging off. Pact starts it again on its own. Port ${Helper.LOCAL_PORT} stays open until the phone restarts, so after a restart the first start needs Wi-Fi once or pact-unlock helper over USB. Until then the hotspot module taps the Quick Settings tile instead.")
     Spacer(Modifier.height(16.dp))
     FactRow("Paired", if (Helper.isPaired(context)) "Yes" else "No: run pact-unlock pair", if (Helper.isPaired(context)) Tone.GOOD else Tone.BAD)
     Spacer(Modifier.height(16.dp))
