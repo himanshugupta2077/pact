@@ -32,8 +32,10 @@ import app.pact.hotspot.RelayService
 import app.pact.modules.Module
 import app.pact.modules.Modules
 import app.pact.ship.AllDevices
+import app.pact.ship.ClaudeUsage
 import app.pact.ship.PhoneShip
 import app.pact.util.hasUsageAccess
+import app.pact.widget.ClaudeWidget
 import app.pact.widget.ScreenWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -113,6 +115,10 @@ open class PactApp : Application() {
                         runCatching {
                             ScreenWidget.updateAll(this@PactApp)
                             ScreenWidget.refreshIfStale(this@PactApp)
+                        }
+                        runCatching {
+                            ClaudeWidget.updateAll(this@PactApp)
+                            ClaudeWidget.refreshIfStale(this@PactApp)
                         }
                     }
                 }
@@ -194,6 +200,8 @@ open class PactApp : Application() {
                         .onFailure { Log.w("PactShip", "upload failed: ${it.message}") }
                     runCatching { AllDevices.refresh(this@PactApp) }
                 }
+                // Claude usage comes from the Mac, so it does not wait on the screen-time module.
+                if (ClaudeWidget.isPlaced(this@PactApp)) runCatching { ClaudeUsage.refresh(this@PactApp) }
                 if (modules.isOn(Module.MAC_ALERTS)) app.pact.macalert.MacAlert.flush(this@PactApp)
                 delay(5 * 60 * 1000L)
             }

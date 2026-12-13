@@ -9,6 +9,9 @@ GET /summary?day=YYYY-MM-DD returns that day across every device, split into
 the classes the Mac menu bar decided (screen-rules.json beside the activity
 root, written by the Mac). Pact shows it on the phone and in its widget.
 
+GET /claude returns the Claude Code usage of both accounts (claude-usage.json
+beside the rules, written by the Mac's Claude tile) for Pact's Claude widget.
+
   python3 collector/phone_activity_server.py
 """
 
@@ -32,6 +35,9 @@ TOKEN_PATH = Path(
 PORT = int(os.environ.get("PACT_PHONE_PORT", "8765"))
 RULES_PATH = Path(
     os.environ.get("PACT_SCREEN_RULES", str(ROOT.parent / "screen-rules.json"))
+)
+CLAUDE_PATH = Path(
+    os.environ.get("PACT_CLAUDE_USAGE", str(ROOT.parent / "claude-usage.json"))
 )
 MAX_BYTES = 2_000_000
 DEVICE_RE = re.compile(r"^[A-Za-z0-9._:-]{8,80}$")
@@ -230,6 +236,14 @@ def load_rules(path: Path = RULES_PATH) -> dict:
     except (OSError, UnicodeError, json.JSONDecodeError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def claude_usage(path: Path | None = None) -> dict:
+    """What the Mac last published, or no accounts before its first send."""
+    data = load_rules(path or CLAUDE_PATH)
+    if not isinstance(data.get("accounts"), list):
+        return {"schema": 1, "accounts": []}
+    return data
 
 
 def _seconds(value: object) -> float:
@@ -472,11 +486,15 @@ def make_handler(token: str):
             if parts.path == "/health":
                 self._send(200, b"ok\n")
                 return
-            if parts.path != "/summary":
+            if parts.path not in ("/summary", "/claude"):
                 self._send(404, b"not found\n")
                 return
             if not authorized(token, self.headers.get("Authorization") or ""):
                 self._send(401, b"unauthorized\n")
+                return
+            if parts.path == "/claude":
+                body = json.dumps(claude_usage(), ensure_ascii=False).encode("utf-8")
+                self._send(200, body, "application/json")
                 return
             day = (parse_qs(parts.query).get("day") or [""])[0]
             if not DAY_RE.match(day):

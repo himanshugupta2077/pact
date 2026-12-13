@@ -156,6 +156,16 @@ class SummaryTests(unittest.TestCase):
         self.assertFalse(server.authorized(TOKEN, ""))
         self.assertFalse(server.authorized(TOKEN, "Bearer " + "b" * 24))
 
+    def test_claude_usage_is_what_the_mac_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "claude-usage.json"
+            self.assertEqual(server.claude_usage(path), {"schema": 1, "accounts": []})
+            path.write_text("not json", encoding="utf-8")
+            self.assertEqual(server.claude_usage(path)["accounts"], [])
+            sent = {"schema": 1, "accounts": [{"name": "clw", "session": {"percent": 40}}]}
+            path.write_text(json.dumps(sent), encoding="utf-8")
+            self.assertEqual(server.claude_usage(path), sent)
+
 
 if __name__ == "__main__":
     unittest.main()

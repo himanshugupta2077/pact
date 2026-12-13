@@ -119,6 +119,19 @@
                 android:resource="@xml/widget_screen_info" />
         </receiver>
 
+        <!-- Home-screen widget: Claude Code usage from the Mac. A tap broadcasts back here to refresh. -->
+        <receiver
+            android:name=".widget.ClaudeWidget"
+            android:exported="false"
+            android:label="Pact Claude usage">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_claude_info" />
+        </receiver>
+
         <receiver
             android:name=".enforce.StartReceiver"
             android:exported="false">
