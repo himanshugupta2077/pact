@@ -65,6 +65,7 @@ class PactAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        app.pact.hotspot.QsTile.restoreTimeout(this)
         overlay = BlockOverlay(this) { goHome() }
         media = (application as? PactApp)?.media ?: MediaSilencer(this)
         sites = SiteBlocker(this)

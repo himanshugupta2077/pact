@@ -94,11 +94,14 @@ public class RelayService extends Service {
             }
         }
     };
+    /** Last hotspot state seen (13 on, 11 off), -1 until a change since Pact started. */
+    public static volatile int lastApState = -1;
     /** Any hotspot change, whoever made it (the relay, Quick Settings, Android's idle timeout). */
     private final BroadcastReceiver apState = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             int state = intent.getIntExtra("wifi_state", -1);
+            lastApState = state;
             String text = state == 13 ? "on" : state == 11 ? "off" : state == 14 ? "FAILED" : null;
             if (text != null) Relay.log(context, "hotspot is " + text);
         }
