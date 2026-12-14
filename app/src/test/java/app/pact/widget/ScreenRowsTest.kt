@@ -29,14 +29,11 @@ class ScreenRowsTest {
         0L,
     )
 
-    // Devices 2 x 20 + 10 = 50, classes 3 x 30 = 90, each sub-bucket 20.
-    private val heights = RowHeights(device = 20f, divider = 10f, klass = 30f, sub = 20f)
-
     private fun names(rows: List<ScreenRow>) = rows.filter { it.kind != Kind.DIVIDER }.map { it.name }
 
     @Test
     fun closedShowsDevicesThenClasses() {
-        val rows = screenRows(day, null, 0f, heights)
+        val rows = screenRows(day, null)
         assertEquals(
             listOf(Kind.DEVICE, Kind.DEVICE, Kind.DIVIDER, Kind.CLASS, Kind.CLASS, Kind.CLASS),
             rows.map { it.kind },
@@ -47,7 +44,7 @@ class ScreenRowsTest {
 
     @Test
     fun openClassListsItsSubBucketsBiggestFirst() {
-        val rows = screenRows(day, "work", 0f, heights)
+        val rows = screenRows(day, "work")
         // Under a minute is left out; time on the class itself reads "Other".
         assertEquals(listOf("Phone", "Mac", "Work", "Engineering", "Meetings & chat", "Other", "Personal", "Time-pass"), names(rows))
         val work = rows.first { it.id == "work" && it.kind == Kind.CLASS }
@@ -57,7 +54,7 @@ class ScreenRowsTest {
 
     @Test
     fun aClassWithNothingInsideCannotOpen() {
-        val rows = screenRows(day, "time-pass", 0f, heights)
+        val rows = screenRows(day, "time-pass")
         val timePass = rows.first { it.id == "time-pass" }
         assertEquals(false, timePass.canOpen)
         assertEquals(false, timePass.open)
@@ -65,33 +62,24 @@ class ScreenRowsTest {
     }
 
     @Test
-    fun devicesStepAsideWhenTheOpenClassNeedsTheRoom() {
-        // 90 for classes + 50 for devices leaves 60: three sub-buckets fit, Personal has five.
-        val rows = screenRows(day, "personal", 200f, heights)
-        assertTrue(rows.none { it.kind == Kind.DEVICE || it.kind == Kind.DIVIDER })
-        assertEquals(listOf("Work", "Personal", "Mixed", "People", "Life admin", "Productivity & tools", "Career", "Time-pass"), names(rows))
-        // Work's three fit beside the devices.
-        assertEquals(2, screenRows(day, "work", 200f, heights).count { it.kind == Kind.DEVICE })
+    fun devicesStayWhenAClassIsOpen() {
+        val rows = screenRows(day, "personal")
+        assertEquals(
+            listOf("Phone", "Mac", "Work", "Personal", "Mixed", "People", "Life admin", "Productivity & tools", "Career", "Time-pass"),
+            names(rows),
+        )
     }
 
     @Test
-    fun theSmallestFoldIntoOneLineWhenEvenThatIsShort() {
-        // 90 for classes leaves 60 without devices: two sub-buckets, then the rest as one line.
-        val rows = screenRows(day, "personal", 150f, heights)
-        val subs = rows.filter { it.kind == Kind.SUB }
-        assertEquals(listOf("Mixed", "People", "3 more"), subs.map { it.name })
-        assertEquals(490.0, subs.last().seconds, 0.0)
-    }
-
-    @Test
-    fun tooSmallForTheClassesShowsOnlyTheTotal() {
-        assertEquals(emptyList<ScreenRow>(), screenRows(day, null, 80f, heights))
-        // Classes fit, devices do not.
-        assertEquals(listOf("Work", "Personal", "Time-pass"), names(screenRows(day, null, 100f, heights)))
+    fun rowsKeepTheirIdsBetweenRedraws() {
+        val closed = screenRows(day, null).associate { it.name to it.stableId }
+        val open = screenRows(day, "work")
+        assertEquals(open.size, open.map { it.stableId }.toSet().size)
+        open.filter { it.name in closed && it.kind != Kind.SUB }.forEach { assertEquals(closed[it.name], it.stableId) }
     }
 
     @Test
     fun anOpenClassThatIsGoneIsIgnored() {
-        assertEquals(names(screenRows(day, null, 0f, heights)), names(screenRows(day, "old-class", 0f, heights)))
+        assertEquals(names(screenRows(day, null)), names(screenRows(day, "old-class")))
     }
 }

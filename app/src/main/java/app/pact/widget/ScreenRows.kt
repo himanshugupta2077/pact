@@ -16,10 +16,10 @@ data class ScreenRow(
     val classId: String = "",
 ) {
     enum class Kind { DEVICE, DIVIDER, CLASS, SUB }
-}
 
-/** Row heights in dp, at the phone's font size. */
-data class RowHeights(val device: Float, val divider: Float, val klass: Float, val sub: Float)
+    /** Stays the same between redraws, so the list keeps its place when it is refilled. */
+    val stableId: Long get() = "${kind.ordinal}:$classId:$id".hashCode().toLong()
+}
 
 /**
  * One class's sub-buckets with a minute or more today, biggest first. Time sorted onto the
@@ -32,45 +32,21 @@ fun subBuckets(day: AllDevicesDay, classId: String): List<AllDevicesDay.Bucket> 
 
 /**
  * The lines under the total: each device, then each class, with the open class's sub-buckets
- * under it. [room] is the height left for them in dp; 0 means unknown, so everything shows.
- * When the open class does not fit, the devices step aside first, then the smallest
- * sub-buckets fold into one "N more" line. Nothing is ever cut off mid-row.
+ * under it. The widget scrolls, so nothing is left out to make room.
  */
-fun screenRows(day: AllDevicesDay, openClass: String?, room: Float, heights: RowHeights): List<ScreenRow> {
-    val unlimited = room <= 0f
-    val classesHeight = day.classes.size * heights.klass
-    if (!unlimited && classesHeight > room) return emptyList()
-    val devicesHeight = if (day.devices.isEmpty()) 0f else day.devices.size * heights.device + heights.divider
-    val subs = openClass?.takeIf { id -> day.classes.any { it.id == id } }?.let { subBuckets(day, it) }.orEmpty()
-
-    fun subsThatFit(withDevices: Boolean): Int =
-        if (unlimited) subs.size
-        else ((room - classesHeight - (if (withDevices) devicesHeight else 0f)) / heights.sub).toInt()
-
-    var showDevices = day.devices.isNotEmpty() && (unlimited || classesHeight + devicesHeight <= room)
-    if (showDevices && subsThatFit(true) < subs.size) showDevices = false
-    val shownSubs = fold(subs, subsThatFit(showDevices))
-
+fun screenRows(day: AllDevicesDay, openClass: String?): List<ScreenRow> {
     val rows = ArrayList<ScreenRow>()
-    if (showDevices) {
+    if (day.devices.isNotEmpty()) {
         day.devices.forEach { rows += ScreenRow(ScreenRow.Kind.DEVICE, it.id, it.label, it.seconds) }
         rows += ScreenRow(ScreenRow.Kind.DIVIDER, "", "", 0.0)
     }
     for (part in day.classes) {
-        val open = part.id == openClass && shownSubs.isNotEmpty()
-        val canOpen = open || day.buckets.any { it.classId == part.id && it.seconds >= 60 }
-        rows += ScreenRow(ScreenRow.Kind.CLASS, part.id, part.name, part.seconds, open = open, canOpen = canOpen)
-        if (open) shownSubs.forEach {
+        val subs = subBuckets(day, part.id)
+        val open = part.id == openClass && subs.isNotEmpty()
+        rows += ScreenRow(ScreenRow.Kind.CLASS, part.id, part.name, part.seconds, open = open, canOpen = subs.isNotEmpty())
+        if (open) subs.forEach {
             rows += ScreenRow(ScreenRow.Kind.SUB, it.id, it.name, it.seconds, classId = part.id)
         }
     }
     return rows
-}
-
-/** The first [fit] lines of [subs]; when some are left out, the last line sums them as "N more". */
-private fun fold(subs: List<AllDevicesDay.Bucket>, fit: Int): List<AllDevicesDay.Bucket> {
-    if (subs.size <= fit) return subs
-    if (fit < 2) return subs.take(fit.coerceAtLeast(0))
-    val rest = subs.drop(fit - 1)
-    return subs.take(fit - 1) + AllDevicesDay.Bucket("", "${rest.size} more", subs.first().classId, rest.sumOf { it.seconds })
 }

@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
@@ -16,8 +17,9 @@ import app.pact.ship.AllDevices
 import app.pact.ship.shortDuration
 
 /**
- * Home-screen widget: today's total across every device, then each device, then each class.
- * A tap on a class opens its sub-buckets; a tap anywhere else opens the screen-time page.
+ * Home-screen widget: today's total across every device, then a list that scrolls: each
+ * device, then each class. A tap on a class opens its sub-buckets under it; a tap on the
+ * total opens the screen-time page. The list needs Android 12; before that only the total shows.
  * Monochrome on purpose: the home screen is black and white, so weight and size carry it.
  * Pact pushes a new picture after each upload (every 5 minutes); the widget never polls.
  */
@@ -38,7 +40,7 @@ class ScreenWidget : AppWidgetProvider() {
         if (intent.action == ACTION_TOGGLE) {
             val path = intent.data?.pathSegments.orEmpty()
             val id = path.getOrNull(0)?.toIntOrNull() ?: return
-            val classId = path.getOrNull(1) ?: return
+            val classId = intent.getStringExtra(EXTRA_CLASS) ?: return
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val key = OPEN_KEY + id
             val edit = prefs.edit()
@@ -76,8 +78,7 @@ class ScreenWidget : AppWidgetProvider() {
         private const val ACTION_TOGGLE = "app.pact.SCREEN_TOGGLE"
         private const val PREFS = "pact_screen_widget"
         private const val OPEN_KEY = "open_"
-        /** Kept free at the bottom, since a launcher's reported height can be a little generous. */
-        private const val SLACK_DP = 4f
+        private const val EXTRA_CLASS = "class"
         const val EXTRA_OPEN = "app.pact.OPEN"
         const val OPEN_SCREEN_TIME = "screen-time"
 
@@ -98,9 +99,11 @@ class ScreenWidget : AppWidgetProvider() {
 
         private fun render(context: Context, manager: AppWidgetManager, id: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_screen)
-            // The launcher reuses the last view, so rows from the last draw must go first.
-            views.removeAllViews(R.id.widget_rows)
             val day = AllDevices.live(context)
+            val rows = if (day == null) emptyList() else {
+                val open = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(OPEN_KEY + id, null)
+                screenRows(day, open)
+            }
             if (day == null) {
                 views.setTextViewText(R.id.widget_total, "—")
                 views.setTextViewText(R.id.widget_note, "Waiting for the first sync")
@@ -109,10 +112,16 @@ class ScreenWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_total, shortDuration(day.totalSeconds))
                 views.setTextViewText(R.id.widget_note, day.day)
                 views.setViewVisibility(R.id.widget_note, if (day.isToday) View.GONE else View.VISIBLE)
-                val open = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(OPEN_KEY + id, null)
-                for (row in screenRows(day, open, room(context, manager, id), heights(context))) {
-                    views.addView(R.id.widget_rows, rowView(context, id, row))
-                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // Stable ids and a fixed type count let the launcher refill the list in place,
+                // so it keeps its scroll position when a class opens or the numbers change.
+                val items = RemoteViews.RemoteCollectionItems.Builder()
+                    .setHasStableIds(true)
+                    .setViewTypeCount(ScreenRow.Kind.entries.size)
+                rows.forEach { items.addItem(it.stableId, rowView(context, it)) }
+                views.setRemoteAdapter(R.id.widget_rows, items.build())
+                views.setPendingIntentTemplate(R.id.widget_rows, toggleTemplate(context, id))
             }
             val openApp = Intent(context, MainActivity::class.java)
                 .putExtra(EXTRA_OPEN, OPEN_SCREEN_TIME)
@@ -124,7 +133,7 @@ class ScreenWidget : AppWidgetProvider() {
             manager.updateAppWidget(id, views)
         }
 
-        private fun rowView(context: Context, widgetId: Int, row: ScreenRow): RemoteViews {
+        private fun rowView(context: Context, row: ScreenRow): RemoteViews {
             val layout = when (row.kind) {
                 ScreenRow.Kind.DEVICE -> R.layout.widget_screen_device
                 ScreenRow.Kind.DIVIDER -> return RemoteViews(context.packageName, R.layout.widget_screen_divider)
@@ -141,41 +150,29 @@ class ScreenWidget : AppWidgetProvider() {
                         R.id.row_chevron,
                         if (row.open) R.drawable.widget_chevron_open else R.drawable.widget_chevron_closed,
                     )
-                    if (row.canOpen) view.setOnClickPendingIntent(R.id.row_root, toggle(context, widgetId, row.id))
+                    if (row.canOpen) view.setOnClickFillInIntent(R.id.row_root, toggles(row.id))
                 }
-                // A tap on an open class's lines closes it, so a near miss never opens the app.
-                ScreenRow.Kind.SUB -> view.setOnClickPendingIntent(R.id.row_root, toggle(context, widgetId, row.classId))
+                // A tap on an open class's lines closes it.
+                ScreenRow.Kind.SUB -> view.setOnClickFillInIntent(R.id.row_root, toggles(row.classId))
                 else -> Unit
             }
             return view
         }
 
-        private fun toggle(context: Context, widgetId: Int, classId: String): PendingIntent {
-            // The data makes each widget and class its own PendingIntent.
+        /** What a row adds to [toggleTemplate] when tapped. */
+        private fun toggles(classId: String) = Intent().putExtra(EXTRA_CLASS, classId)
+
+        /**
+         * List rows cannot carry their own PendingIntent: the list has this one, and the tapped
+         * row fills in its class. Mutable for that reason; the data keeps one per widget.
+         */
+        private fun toggleTemplate(context: Context, widgetId: Int): PendingIntent {
             val intent = Intent(context, ScreenWidget::class.java)
                 .setAction(ACTION_TOGGLE)
-                .setData(Uri.parse("pact://screen-widget/$widgetId/$classId"))
+                .setData(Uri.parse("pact://screen-widget/$widgetId"))
             return PendingIntent.getBroadcast(
-                context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                context, 0, intent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-        }
-
-        private fun dp(context: Context, dimen: Int): Float =
-            context.resources.getDimension(dimen) / context.resources.displayMetrics.density
-
-        private fun heights(context: Context) = RowHeights(
-            device = dp(context, R.dimen.widget_device_row),
-            divider = dp(context, R.dimen.widget_divider),
-            klass = dp(context, R.dimen.widget_class_row),
-            sub = dp(context, R.dimen.widget_sub_row),
-        )
-
-        /** The height left under the total, in dp. Portrait: the tallest height the launcher gives. 0 when unknown. */
-        private fun room(context: Context, manager: AppWidgetManager, id: Int): Float {
-            val height = manager.getAppWidgetOptions(id)?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
-            if (height <= 0) return 0f
-            val taken = 2 * dp(context, R.dimen.widget_pad_vertical) + dp(context, R.dimen.widget_total_height) + 2f + SLACK_DP
-            return (height - taken).coerceAtLeast(1f)
         }
     }
 }
