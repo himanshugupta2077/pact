@@ -2,11 +2,10 @@ package app.pact.widget
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import android.text.StaticLayout
@@ -72,6 +71,7 @@ fun timeLeftText(endMs: Long, nowMs: Long): String {
 
 private val clockFormat = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val dayFormat = DateTimeFormatter.ofPattern("EEE", Locale.US)
+private val hourFormat = DateTimeFormatter.ofPattern("h a", Locale.US)
 
 /** "Tue" */
 fun dayName(atMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
@@ -146,72 +146,101 @@ fun staleSince(report: ClaudeReport, account: ClaudeAccount, nowMs: Long): Long?
     return if (old) read ?: published ?: report.fetchedAtMs.takeIf { it > 0 } else null
 }
 
-/** The graph goes back as far as the Mac keeps readings, and always at least a day. */
-const val TREND_LONGEST_MS = 48 * 3_600_000L
-const val TREND_SHORTEST_MS = 24 * 3_600_000L
-
-/** With this long between two readings the Mac slept, and the session may not be the same one. */
-const val TREND_ASLEEP_MS = 30 * 60_000L
-
-/** Where the graph starts: at the first point, within the limits above. */
-fun trendStart(points: List<TrendPoint>, nowMs: Long): Long =
-    minOf(maxOf(points.firstOrNull()?.atMs ?: nowMs, nowMs - TREND_LONGEST_MS), nowMs - TREND_SHORTEST_MS)
+/** The graph: the last day in bars of twenty minutes, as the Mac tile's `Trend`. */
+const val TREND_WINDOW_MS = 24 * 3_600_000L
+const val TREND_STEP_MS = 20 * 60_000L
 
 /**
- * One limit as lines to draw, oldest first, as the Mac tile's `Trend.runs`. A line ends where
- * the percent falls, which is a reset, and with [gapMs], where two readings are further apart
- * than that. A fall of half a point is only Claude rounding the number.
+ * Speed is in percent of the five-hour limit an hour, the limit that moves most for the
+ * same work. At this speed the five hours last exactly five hours.
  */
-fun trendRuns(
-    points: List<TrendPoint>, startMs: Long, gapMs: Long? = null, value: (TrendPoint) -> Double?,
-): List<List<Pair<Long, Double>>> {
-    val runs = mutableListOf<List<Pair<Long, Double>>>()
-    var run = mutableListOf<Pair<Long, Double>>()
+const val TREND_PACE = 20.0
+
+/** What was used between one reading and the next, in percent of the five hours. */
+data class Used(val fromMs: Long, val toMs: Long, val percent: Double)
+
+/**
+ * A fall is a reset, so all the new session holds was used since. A fall of half a point
+ * is only Claude rounding the number.
+ */
+fun trendUsed(points: List<TrendPoint>): List<Used> {
+    val spans = mutableListOf<Used>()
+    var last: Pair<Long, Double>? = null
     for (point in points) {
-        if (point.atMs < startMs) continue
-        val percent = value(point) ?: continue
-        val last = run.lastOrNull()
-        if (last != null && (percent < last.second - 0.5 || (gapMs != null && point.atMs - last.first > gapMs))) {
-            runs += run
-            run = mutableListOf()
+        val percent = point.session ?: continue
+        val before = last
+        if (before != null && point.atMs > before.first) {
+            val used = if (percent < before.second - 0.5) percent else percent - before.second
+            if (used > 0) spans += Used(before.first, point.atMs, used)
         }
-        run += point.atMs to percent.coerceIn(0.0, 100.0)
+        last = point.atMs to percent
     }
-    if (run.isNotEmpty()) runs += run
-    return runs
-}
-
-/** Where each day in the graph begins: its start, then every local midnight up to now. */
-fun trendDays(startMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): List<Long> {
-    val days = mutableListOf(startMs)
-    var date = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()
-    while (true) {
-        date = date.plusDays(1)
-        val midnight = date.atStartOfDay(zone).toInstant().toEpochMilli()
-        if (midnight >= nowMs) break
-        days += midnight
-    }
-    return days
+    return spans
 }
 
 /**
- * The legend's titles, and whether they go under the values instead of beside them, the
- * first way that fits [width]: "5 hours 27%" on one line, then "5h 27%", then the full
- * titles as captions underneath. [fixed] is what each item takes besides its title and value.
+ * How much of that fell between two times. Use between two readings counts as even, so
+ * what the Mac slept through is spread over the sleep.
  */
-fun legendStyle(values: List<String>, width: Float, fixed: Float, title: (String) -> Float, value: (String) -> Float): Pair<List<String>, Boolean> {
-    val full = listOf("5 hours", "Week", "Fable")
-    val inline = listOf(full, listOf("5h", "Week", "Fable")).firstOrNull { titles ->
-        values.indices.sumOf { (fixed + title(titles[it]) + value(values[it])).toDouble() } <= width
+fun usedBetween(spans: List<Used>, fromMs: Long, toMs: Long): Double = spans.sumOf { span ->
+    val overlap = minOf(span.toMs, toMs) - maxOf(span.fromMs, fromMs)
+    if (overlap > 0) span.percent * overlap / (span.toMs - span.fromMs) else 0.0
+}
+
+/**
+ * The graph's bars, oldest first, each that time's speed in percent an hour. Bar i begins
+ * at now - [TREND_WINDOW_MS] + i * [TREND_STEP_MS]; the last ends now.
+ */
+fun trendBars(points: List<TrendPoint>, nowMs: Long): List<Double> {
+    val spans = trendUsed(points)
+    val start = nowMs - TREND_WINDOW_MS
+    return (0 until (TREND_WINDOW_MS / TREND_STEP_MS).toInt()).map { i ->
+        val from = start + i * TREND_STEP_MS
+        usedBetween(spans, from, from + TREND_STEP_MS) * 3_600_000.0 / TREND_STEP_MS
     }
-    return if (inline != null) inline to false else full to true
+}
+
+/** The speed over the last twenty minutes, which is the last bar, or null with no reading that recent. */
+fun trendRateNow(points: List<TrendPoint>, nowMs: Long): Double? {
+    val last = points.lastOrNull() ?: return null
+    if (nowMs - last.atMs > TREND_STEP_MS) return null
+    return usedBetween(trendUsed(points), nowMs - TREND_STEP_MS, nowMs) * 3_600_000.0 / TREND_STEP_MS
+}
+
+/** The top of the graph: the tallest bar, and never less than twice the pace. */
+fun trendTop(rates: List<Double>): Double =
+    Math.ceil(max((rates.maxOrNull() ?: 0.0) / TREND_PACE, 2.0)) * TREND_PACE
+
+/** 0 as usual, 1 orange over the pace, 2 red from twice it. */
+fun rateLevel(rate: Double): Int = when {
+    rate >= 2 * TREND_PACE -> 2
+    rate > TREND_PACE -> 1
+    else -> 0
+}
+
+/** Which side the graph's two labels go: the one with the lower bars in its quarter. */
+fun labelsOnLeft(rates: List<Double>): Boolean {
+    val quarter = max(rates.size / 4, 1)
+    return (rates.take(quarter).maxOrNull() ?: 0.0) <= (rates.takeLast(quarter).maxOrNull() ?: 0.0)
+}
+
+/** Every [every]th hour of the clock after [startMs] and before [endMs]. */
+fun clockHours(startMs: Long, endMs: Long, every: Int, zone: ZoneId = ZoneId.systemDefault()): List<Long> {
+    val hours = mutableListOf<Long>()
+    var hour = Instant.ofEpochMilli(startMs).atZone(zone).truncatedTo(java.time.temporal.ChronoUnit.HOURS).plusHours(1)
+    while (hour.toInstant().toEpochMilli() < endMs) {
+        if (hour.hour % every == 0) hours += hour.toInstant().toEpochMilli()
+        hour = hour.plusHours(1)
+    }
+    return hours
 }
 
 /**
  * Draws the Claude widget as one picture, like the Claude tile on the Mac: each account's
  * three limits as strips cut into pieces of time, filled as far as used, with a line at now.
- * An account in [graphs] shows the other side of its box: the same limits over the last two
- * days, like a stock chart. Everything is laid out in dp and scaled onto the bitmap.
+ * An account in [graphs] shows the other side of its box: how fast it was used over the last
+ * day, in bars. Two accounts sit side by side in a wide widget and one above the other in a
+ * tall one. Everything is laid out in dp and scaled onto the bitmap.
  */
 class ClaudeCard(
     private val nowMs: Long,
@@ -265,14 +294,12 @@ class ClaudeCard(
     private val notePaint = text(10f, ORANGE)
     private val messagePaint = text(11.5f, SECONDARY)
     private val waitingPaint = text(13f, SECONDARY)
-    private val legendPaint = text(10f, SECONDARY)
-    private val captionPaint = text(9f, SECONDARY)
-    private val valuePaint = text(11f, CREAM, semibold, digits = true)
-    private val axisPaint = text(8f, TERTIARY, digits = true)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val axisPaint = text(8f, SECONDARY, digits = true)
+    private val dashes = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 0.75f
+        color = DIM
+        pathEffect = DashPathEffect(floatArrayOf(3f, 3f), 0f)
     }
     private val path = Path()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -290,14 +317,16 @@ class ClaudeCard(
             canvas.drawText(line, (w - waitingPaint.measureText(line)) / 2, h / 2 - (waitingPaint.ascent() + waitingPaint.descent()) / 2, waitingPaint)
             return bitmap
         }
-        val cols = if (w >= 260f && accounts.size >= 2) 2 else 1
+        // Side by side in a wide widget; one above the other in a narrow one or a tall one.
+        val cols = if (w >= 260f && w >= h && accounts.size >= 2) 2 else 1
         sideBySide = cols > 1
         var detail = levels.firstOrNull { layout(null, report, accounts, cols, w, it) <= h } ?: levels.last()
         val natural = layout(null, report, accounts, cols, w, detail)
         val boxWidth = (w - 2 * detail.pad - (cols - 1) * detail.boxGap) / cols
         // Spare height scales everything up a little rather than leaving an empty band, as long
         // as a box stays wide enough for its footers and day names.
-        var zoom = if (natural <= h) minOf(1.3f, h / natural, max(1f, boxWidth / 170f)) else max(0.6f, h / natural)
+        // One above the other, the boxes are wide, so a tall widget may grow more.
+        var zoom = if (natural <= h) minOf(if (cols == 1) 1.6f else 1.3f, h / natural, max(1f, boxWidth / 170f)) else max(0.6f, h / natural)
         var height = layout(null, report, accounts, cols, w / zoom, detail)
         if (height * zoom > h) {
             zoom = max(0.6f, h / height)
@@ -481,137 +510,72 @@ class ClaudeCard(
     }
 
     /**
-     * The three limits over the last two days, percent used against time: the five hours as a
-     * filled shape, the week as the heavy line and Fable as the thin one, so they also tell
-     * apart on a black-and-white screen. Each stops where it reset. Above, what each stands at.
+     * How fast the account was used over the last day: a bar for every twenty minutes, tall
+     * while Claude is worked hard and gone while it is idle. The dashed line is the speed at
+     * which the five hours last five hours; bars over it are orange, and red from twice that.
+     * Above, the speed now.
      */
     private fun graph(c: Canvas, a: ClaudeAccount, x: Float, y: Float, w: Float, h: Float, d: Detail) {
-        val cy = y + legend(c, a, x, y, w) + 6f
-        if (a.trend.isEmpty()) {
-            val line = "No readings yet"
-            c.drawText(line, x + (w - messagePaint.measureText(line)) / 2, (cy + y + h) / 2 - (messagePaint.ascent() + messagePaint.descent()) / 2, messagePaint)
-            return
-        }
+        val rates = trendBars(a.trend, nowMs)
+        val now = trendRateNow(a.trend, nowMs)
+        val headHeight = percentPaint.descent() - percentPaint.ascent()
+        val baseline = y - percentPaint.ascent()
+        c.drawText("Now", x, baseline, titlePaint)
+        val value = now?.let { "${Math.round(it)}% an hour" } ?: "–"
+        percentPaint.color = now?.let { rateColor(it, CREAM) } ?: SECONDARY
+        c.drawText(value, x + w - percentPaint.measureText(value), baseline, percentPaint)
+
         val band = if (d.dayNames) dayPaint.descent() - dayPaint.ascent() + 3f else 0f
-        val top = cy + 2f
+        val top = y + headHeight + 8f
         val floor = y + h - band
         if (floor - top < 12f) return
-        val start = trendStart(a.trend, nowMs)
-        val span = (nowMs - start).coerceAtLeast(1L).toFloat()
-        fun px(atMs: Long) = x + w * ((atMs - start) / span).coerceIn(0f, 1f)
-        fun py(percent: Double) = floor - (floor - top) * (percent.coerceIn(0.0, 100.0) / 100).toFloat()
-        val days = trendDays(start, nowMs, zone)
+        val peak = trendTop(rates)
+        fun tall(rate: Double) = (floor - top) * (rate / peak).coerceIn(0.0, 1.0).toFloat()
+        val start = nowMs - TREND_WINDOW_MS
+        fun px(atMs: Long) = x + w * (atMs - start).toFloat() / TREND_WINDOW_MS
 
-        // Hairlines at nothing, half and all of a limit, and one at each midnight.
+        // A line at every sixth hour, or every twelfth where their names would touch.
+        dayPaint.color = SECONDARY
+        val every = if (dayPaint.measureText("12 pm") + 6f <= w / 4) 6 else 12
+        val hours = clockHours(start, nowMs, every, zone)
+        fill.color = GRID
+        for (hour in hours) c.drawRect(px(hour) - 0.25f, top, px(hour) + 0.25f, floor + 3f, fill)
+        c.drawRect(x, top - 0.25f, x + w, top + 0.25f, fill)
         fill.color = TRACK
         c.drawRect(x, floor - 0.25f, x + w, floor + 0.25f, fill)
-        fill.color = GRID
-        for (percent in listOf(50.0, 100.0)) c.drawRect(x, py(percent) - 0.25f, x + w, py(percent) + 0.25f, fill)
-        for (day in days.drop(1)) c.drawRect(px(day) - 0.25f, top, px(day) + 0.25f, floor + 3f, fill)
-        for ((percent, label) in listOf(100.0 to "100% used", 50.0 to "50%")) {
-            c.drawText(label, x + w - axisPaint.measureText(label), py(percent) + 2f - axisPaint.ascent(), axisPaint)
-        }
 
-        fun trace(runs: List<List<Pair<Long, Double>>>, close: Boolean) {
-            path.rewind()
-            for (run in runs) {
-                if (close && run.size < 2) continue
-                val first = run.first()
-                if (close) {
-                    path.moveTo(px(first.first), floor)
-                    path.lineTo(px(first.first), py(first.second))
-                } else {
-                    path.moveTo(px(first.first), py(first.second))
-                    // One reading on its own still shows, as a dot.
-                    if (run.size == 1) path.lineTo(px(first.first), py(first.second))
-                }
-                for (point in run.drop(1)) path.lineTo(px(point.first), py(point.second))
-                if (close) {
-                    path.lineTo(px(run.last().first), floor)
-                    path.close()
-                }
-            }
+        val slot = w / rates.size
+        val gap = minOf(0.8f, slot / 4)
+        for ((i, rate) in rates.withIndex()) {
+            if (rate <= 0) continue
+            val height = max(tall(rate), 1.5f)
+            fill.color = rateColor(rate, BLUE)
+            rect.set(x + slot * i + gap / 2, floor - height, x + slot * (i + 1) - gap / 2, floor)
+            val radius = minOf(1.2f, rect.width() / 2, height / 2)
+            c.drawRoundRect(rect, radius, radius, fill)
         }
-        fun line(runs: List<List<Pair<Long, Double>>>, color: Int, width: Float) {
-            trace(runs, close = false)
-            stroke.color = color
-            stroke.strokeWidth = width
-            c.drawPath(path, stroke)
-        }
-        val session = trendRuns(a.trend, start, TREND_ASLEEP_MS) { it.session }
-        val week = trendRuns(a.trend, start) { it.week }
-        val fable = trendRuns(a.trend, start) { it.fable }
-        trace(session, close = true)
-        fill.shader = LinearGradient(0f, top, 0f, floor, BLUE_AREA, BLUE_AREA_LOW, Shader.TileMode.CLAMP)
-        fill.color = BLUE
-        c.drawPath(path, fill)
-        fill.shader = null
-        line(session, BLUE_EDGE, 1f)
-        line(fable, CLAY, 1.25f)
-        line(week, BLUE, 2f)
-        // Where each stands now.
-        for ((runs, color, radius) in listOf(Triple(fable, CLAY, 2f), Triple(week, BLUE, 2.6f))) {
-            val (atMs, percent) = runs.lastOrNull()?.lastOrNull() ?: continue
-            fill.color = (color and 0x00FFFFFF) or 0x38000000
-            c.drawCircle(px(atMs), py(percent), 5f, fill)
-            fill.color = color
-            c.drawCircle(px(atMs), py(percent), radius, fill)
+        path.rewind()
+        path.moveTo(x, floor - tall(TREND_PACE))
+        path.lineTo(x + w, floor - tall(TREND_PACE))
+        c.drawPath(path, dashes)
+        // The two labels go on the side with the lower bars, clear of them.
+        val left = labelsOnLeft(rates)
+        for ((label, at) in listOf("${peak.toInt()}% an hour" to top + 2f - axisPaint.ascent(), "5 h pace" to floor - tall(TREND_PACE) - 2f - axisPaint.descent())) {
+            c.drawText(label, if (left) x else x + w - axisPaint.measureText(label), at, axisPaint)
         }
 
         if (!d.dayNames) return
-        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-        for ((index, day) in days.withIndex()) {
-            val left = px(day)
-            val right = if (index + 1 < days.size) px(days[index + 1]) else x + w
-            val paint = if (Instant.ofEpochMilli(day).atZone(zone).toLocalDate() == today) todayPaint else dayPaint.apply { color = SECONDARY }
-            val name = dayName(day, zone)
-            // A part day too narrow for its name goes without one.
-            if (paint.measureText(name) + 6f > right - left) continue
-            c.drawText(name, (left + right) / 2 - paint.measureText(name) / 2, floor + 3f - paint.ascent(), paint)
+        for (hour in hours) {
+            val name = Instant.ofEpochMilli(hour).atZone(zone).format(hourFormat).lowercase(Locale.US)
+            val width = dayPaint.measureText(name)
+            c.drawText(name, (px(hour) - width / 2).coerceIn(x, x + w - width), floor + 3f - dayPaint.ascent(), dayPaint)
         }
     }
 
-    /**
-     * "5 hours 27%  Week 70%  Fable 73%", each behind its mark, spread across the box; in a
-     * narrow box the titles go under the numbers. Returns the height.
-     */
-    private fun legend(c: Canvas, a: ClaudeAccount, x: Float, y: Float, w: Float): Float {
-        val percents = listOf(a.session?.percent, a.week?.percent) + listOfNotNull(a.fable?.percent)
-        val values = percents.map { it?.let { percent -> "$percent%" } ?: "–" }
-        val gap = 6f
-        val (titles, below) = legendStyle(values, w - gap * (values.size - 1), LEGEND_MARK + 6f, legendPaint::measureText, valuePaint::measureText)
-        val widths = values.indices.map {
-            val value = LEGEND_MARK + 3f + valuePaint.measureText(values[it])
-            if (below) max(value, captionPaint.measureText(titles[it])) else value + legendPaint.measureText(titles[it]) + 3f
-        }
-        val spare = ((w - widths.sum()) / (values.size - 1)).coerceAtLeast(0f)
-        val height = valuePaint.descent() - valuePaint.ascent()
-        val baseline = y - valuePaint.ascent()
-        val middle = y + height / 2
-        var cx = x
-        for (i in values.indices) {
-            if (i == 0) {
-                fill.color = BLUE_AREA
-                rect.set(cx + 1f, middle - 3.5f, cx + 8f, middle + 3.5f)
-                c.drawRoundRect(rect, 2f, 2f, fill)
-            } else {
-                fill.color = if (i == 1) BLUE else CLAY
-                val half = if (i == 1) 1.25f else 0.75f
-                rect.set(cx, middle - half, cx + LEGEND_MARK, middle + half)
-                c.drawRoundRect(rect, half, half, fill)
-            }
-            var tx = cx + LEGEND_MARK + 3f
-            if (below) {
-                c.drawText(titles[i], cx, y + height + 1f - captionPaint.ascent(), captionPaint)
-            } else {
-                c.drawText(titles[i], tx, baseline, legendPaint)
-                tx += legendPaint.measureText(titles[i]) + 3f
-            }
-            valuePaint.color = percents[i]?.let { levelColor(it, CREAM) } ?: SECONDARY
-            c.drawText(values[i], tx, baseline, valuePaint)
-            cx += widths[i] + spare
-        }
-        return if (below) height + 1f + captionPaint.descent() - captionPaint.ascent() else height
+    private fun rateColor(rate: Double, calm: Int): Int = when (rateLevel(rate)) {
+        2 -> RED
+        1 -> ORANGE
+        else -> calm
     }
 
     /** "4d 3h left" on the left, "resets Tue 1:30 am" on the right. */
@@ -701,14 +665,9 @@ class ClaudeCard(
         const val BOX = 0x0DF4EFE6
         const val BOX_EDGE = 0x12F4EFE6
         const val GRID = 0x14F4EFE6
-        const val LEGEND_MARK = 9f
         const val EDGE = 0xE60E0D0B.toInt()
         /** A Mac-like blue for the five hours and the week; Claude's clay for Fable. */
         const val BLUE = 0xFF4C8DF6.toInt()
-        /** The five hours on the graph: a faint fill under a soft edge. */
-        const val BLUE_AREA = 0x664C8DF6
-        const val BLUE_AREA_LOW = 0x144C8DF6
-        const val BLUE_EDGE = 0x994C8DF6.toInt()
         const val CLAY = 0xFFD97857.toInt()
         const val ORANGE = 0xFFFF9F0A.toInt()
         const val RED = 0xFFFF453A.toInt()

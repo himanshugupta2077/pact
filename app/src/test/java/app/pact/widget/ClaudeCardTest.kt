@@ -19,42 +19,51 @@ class ClaudeCardTest {
     private fun at(minutes: Int) = t0 + minutes * 60_000L
 
     @Test
-    fun aGraphLineEndsAtAResetAndTheSessionsAtASleep() {
-        val points = listOf(0 to 10.0, 5 to 30.0, 10 to 29.6, 15 to 2.0, 20 to 4.0, 400 to 9.0)
-            .map { TrendPoint(at(it.first), it.second, 50.0, null) }
-        // Half a point down is rounding, not a reset.
-        assertEquals(listOf(3, 2, 1), trendRuns(points, t0, TREND_ASLEEP_MS) { it.session }.map { it.size })
-        assertEquals(listOf(5), trendRuns(points, at(5)) { it.week }.map { it.size })
-        assertEquals(emptyList<Int>(), trendRuns(points, t0) { it.fable }.map { it.size })
+    fun theGraphsBarsAreTheSpeedInEachTwentyMinutes() {
+        // 10 points in the first twenty minutes, nothing for an hour, then a reset and 6 more
+        // points over forty minutes; half a point down in between is rounding, not a reset.
+        val points = listOf(0 to 10.0, 20 to 20.0, 50 to 19.6, 80 to 20.0, 90 to 2.0, 130 to 8.0)
+            .map { TrendPoint(at(it.first), it.second, null, null) }
+        val rates = trendBars(points, at(140))
+        assertEquals(72, rates.size)
+        val last = rates.takeLast(7)
+        assertEquals(30.0, last[0], 1e-6)
+        assertEquals(0.0, last[1], 1e-6)
+        assertEquals(0.4, last[2], 1e-6)
+        assertEquals((2 + 1.5) * 3, last[4], 1e-6)
+        assertEquals(9.0, last[5], 1e-6)
+        assertEquals(4.5, last[6], 1e-6)
+        assertEquals(4.5, trendRateNow(points, at(140))!!, 1e-6)
+        assertNull(trendRateNow(points, at(151)))
+        assertNull(trendRateNow(emptyList(), t0))
     }
 
     @Test
-    fun theGraphStartsAtItsFirstPointWithinOneToTwoDays() {
-        val now = at(3 * 1440)
-        assertEquals(now - TREND_SHORTEST_MS, trendStart(emptyList(), now))
-        assertEquals(now - TREND_SHORTEST_MS, trendStart(listOf(TrendPoint(at(3 * 1440 - 60), 1.0, 1.0, null)), now))
-        assertEquals(at(2 * 1440 - 60), trendStart(listOf(TrendPoint(at(2 * 1440 - 60), 1.0, 1.0, null)), now))
-        assertEquals(now - TREND_LONGEST_MS, trendStart(listOf(TrendPoint(t0, 1.0, 1.0, null)), now))
+    fun whatTheMacSleptThroughIsSpreadOverTheSleep() {
+        val points = listOf(TrendPoint(at(0), 10.0, null, null), TrendPoint(at(120), 40.0, null, null))
+        trendBars(points, at(120)).takeLast(6).forEach { assertEquals(15.0, it, 1e-6) }
     }
 
     @Test
-    fun theGraphsDaysBeginAtEachMidnight() {
-        val start = ms("2026-12-12T15:30:00Z")
-        val days = trendDays(start, ms("2026-12-14T07:00:00Z"), utc)
-        assertEquals(listOf(start, ms("2026-12-13T00:00:00Z"), ms("2026-12-14T00:00:00Z")), days)
-        assertEquals(listOf("Sat", "Sun", "Mon"), days.map { dayName(it, utc) })
+    fun theGraphsTopAndColours() {
+        assertEquals(40.0, trendTop(listOf(0.0, 30.0)), 0.0)
+        assertEquals(80.0, trendTop(listOf(0.0, 61.0)), 0.0)
+        assertEquals(40.0, trendTop(emptyList()), 0.0)
+        assertEquals(listOf(0, 0, 1, 2), listOf(0.0, 20.0, 20.5, 40.0).map { rateLevel(it) })
+        // The labels go where the bars are lower.
+        assertEquals(true, labelsOnLeft(listOf(0.0, 1.0, 9.0, 9.0, 9.0, 9.0, 9.0, 5.0)))
+        assertEquals(false, labelsOnLeft(listOf(7.0, 1.0, 9.0, 9.0, 9.0, 9.0, 0.0, 5.0)))
     }
 
     @Test
-    fun theLegendShortensUntilItFits() {
-        val wide = { text: String -> text.length * 5f }
-        val values = listOf("27%", "70%", "73%")
-        // Each item: 15 fixed, its title and its value.
-        assertEquals(listOf("5 hours", "Week", "Fable") to false, legendStyle(values, 170f, 15f, wide, wide))
-        assertEquals(listOf("5h", "Week", "Fable") to false, legendStyle(values, 150f, 15f, wide, wide))
-        // Too narrow for titles beside the numbers: they go underneath, in full.
-        assertEquals(listOf("5 hours", "Week", "Fable") to true, legendStyle(values, 140f, 15f, wide, wide))
-        assertEquals(listOf("5 hours", "Week", "Fable") to true, legendStyle(values.take(2), 10f, 15f, wide, wide))
+    fun theGraphsHoursOfTheClock() {
+        val start = ms("2026-12-13T07:35:00Z")
+        val end = ms("2026-12-14T07:35:00Z")
+        assertEquals(
+            listOf("2026-12-13T12:00:00Z", "2026-12-13T18:00:00Z", "2026-12-14T00:00:00Z", "2026-12-14T06:00:00Z").map { ms(it) },
+            clockHours(start, end, 6, utc),
+        )
+        assertEquals(listOf(ms("2026-12-13T12:00:00Z"), ms("2026-12-14T00:00:00Z")), clockHours(start, end, 12, utc))
     }
 
     @Test

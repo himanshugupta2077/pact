@@ -35,7 +35,7 @@ data class ClaudeAccount(
     val message: String? = null,
     /** A warning such as "Login idle. Run clw to update." */
     val note: String? = null,
-    /** The limits over the last two days, oldest first. */
+    /** The limits over the last day, oldest first: the graph's bars come from these. */
     val trend: List<TrendPoint> = emptyList(),
 ) {
     fun current(nowMs: Long): ClaudeAccount = copy(
