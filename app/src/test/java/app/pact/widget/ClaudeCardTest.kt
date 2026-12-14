@@ -2,6 +2,7 @@ package app.pact.widget
 
 import app.pact.ship.ClaudeAccount
 import app.pact.ship.ClaudeReport
+import app.pact.ship.TrendPoint
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -13,6 +14,48 @@ class ClaudeCardTest {
     private val utc: ZoneId = ZoneOffset.UTC
     private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
     private fun hours(h: Int) = h * 3_600_000.0 / WEEK_MS
+
+    private val t0 = ms("2026-12-13T00:00:00Z")
+    private fun at(minutes: Int) = t0 + minutes * 60_000L
+
+    @Test
+    fun aGraphLineEndsAtAResetAndTheSessionsAtASleep() {
+        val points = listOf(0 to 10.0, 5 to 30.0, 10 to 29.6, 15 to 2.0, 20 to 4.0, 400 to 9.0)
+            .map { TrendPoint(at(it.first), it.second, 50.0, null) }
+        // Half a point down is rounding, not a reset.
+        assertEquals(listOf(3, 2, 1), trendRuns(points, t0, TREND_ASLEEP_MS) { it.session }.map { it.size })
+        assertEquals(listOf(5), trendRuns(points, at(5)) { it.week }.map { it.size })
+        assertEquals(emptyList<Int>(), trendRuns(points, t0) { it.fable }.map { it.size })
+    }
+
+    @Test
+    fun theGraphStartsAtItsFirstPointWithinOneToTwoDays() {
+        val now = at(3 * 1440)
+        assertEquals(now - TREND_SHORTEST_MS, trendStart(emptyList(), now))
+        assertEquals(now - TREND_SHORTEST_MS, trendStart(listOf(TrendPoint(at(3 * 1440 - 60), 1.0, 1.0, null)), now))
+        assertEquals(at(2 * 1440 - 60), trendStart(listOf(TrendPoint(at(2 * 1440 - 60), 1.0, 1.0, null)), now))
+        assertEquals(now - TREND_LONGEST_MS, trendStart(listOf(TrendPoint(t0, 1.0, 1.0, null)), now))
+    }
+
+    @Test
+    fun theGraphsDaysBeginAtEachMidnight() {
+        val start = ms("2026-12-12T15:30:00Z")
+        val days = trendDays(start, ms("2026-12-14T07:00:00Z"), utc)
+        assertEquals(listOf(start, ms("2026-12-13T00:00:00Z"), ms("2026-12-14T00:00:00Z")), days)
+        assertEquals(listOf("Sat", "Sun", "Mon"), days.map { dayName(it, utc) })
+    }
+
+    @Test
+    fun theLegendShortensUntilItFits() {
+        val wide = { text: String -> text.length * 5f }
+        val values = listOf("27%", "70%", "73%")
+        // Each item: 15 fixed, its title and its value.
+        assertEquals(listOf("5 hours", "Week", "Fable") to false, legendStyle(values, 170f, 15f, wide, wide))
+        assertEquals(listOf("5h", "Week", "Fable") to false, legendStyle(values, 150f, 15f, wide, wide))
+        // Too narrow for titles beside the numbers: they go underneath, in full.
+        assertEquals(listOf("5 hours", "Week", "Fable") to true, legendStyle(values, 140f, 15f, wide, wide))
+        assertEquals(listOf("5 hours", "Week", "Fable") to true, legendStyle(values.take(2), 10f, 15f, wide, wide))
+    }
 
     @Test
     fun weekCutAtEachMidnight() {

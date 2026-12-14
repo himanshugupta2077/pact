@@ -44,6 +44,26 @@ class ClaudeUsageTest {
     }
 
     @Test
+    fun readsTheGraphsPoints() {
+        // Minutes since 1970, then tenths of a percent; a limit the account does not have is null.
+        val report = ClaudeUsage.parse(
+            """{"schema":1,"accounts":[{"name":"clw","label":"Work","week":{"percent":68},
+                "trend":[[29815432,174,682,700],[29815437,0,683,null],["bad"],[null,1,2,3]]}]}""",
+            0L,
+        )
+        val trend = report.accounts.single().trend
+        assertEquals(
+            listOf(
+                TrendPoint(29815432L * 60_000, 17.4, 68.2, 70.0),
+                TrendPoint(29815437L * 60_000, 0.0, 68.3, null),
+            ),
+            trend,
+        )
+        // A Mac that has not been updated sends no points.
+        assertTrue(ClaudeUsage.parse(sample, 0L).accounts.all { it.trend.isEmpty() })
+    }
+
+    @Test
     fun beforeTheMacsFirstSend() {
         val report = ClaudeUsage.parse("""{"schema":1,"accounts":[]}""", 0L)
         assertTrue(report.accounts.isEmpty())
