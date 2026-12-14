@@ -122,7 +122,7 @@ YouTube in a browser and the YouTube or JioHotstar apps use the same category na
 
 ## Every device on the phone
 
-The screen-time page opens with **All devices**: today's total across the Mac, phone and tablet, split into Work, Personal and Time-pass the way the Mac menu bar sorts them, with the biggest sub-buckets under each (Business, People, Games…) and each device's time. The **Pact screen time** home-screen widget shows the same day, with time-pass against its daily limit as the one bold number. It is black and white on purpose, because the home screen is.
+The screen-time page opens with **All devices**: today's total across the Mac, phone and tablet, split into Work, Personal and Time-pass the way the Mac menu bar sorts them, with the biggest sub-buckets under each (Business, People, Games…) and each device's time. The **Pact screen time** home-screen widget shows the same day: the total on top, then each device, then Work, Personal and Time-pass. Tap a class to open its sub-buckets with today's time; tap it again to close. When the open class needs the room, the device rows step aside, and anything that still does not fit folds into one "N more" line. A tap anywhere else opens the screen-time page. It is black and white on purpose, because the home screen is.
 
 How it gets there:
 
