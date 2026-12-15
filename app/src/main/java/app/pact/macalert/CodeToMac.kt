@@ -1,12 +1,8 @@
 package app.pact.macalert
 
-import android.app.AppOpsManager
-import android.app.Notification
+import android.Manifest
 import android.content.Context
-import android.os.Build
-import android.provider.Telephony
-import android.service.notification.StatusBarNotification
-import androidx.core.app.NotificationCompat
+import android.content.pm.PackageManager
 import app.pact.BuildConfig
 import app.pact.util.ModuleLog
 import java.net.URL
@@ -20,44 +16,25 @@ import org.json.JSONObject
  * address and token as [MacAlert]. A code is no use late, so one that can't be
  * delivered within about a minute is dropped, not kept.
  *
- * Reads the messages app's notification, so Pact needs no SMS permission. Android 15+
- * hides codes from notification listeners unless this is granted, once, from the Mac:
- * `adb shell cmd appops set app.pact RECEIVE_SENSITIVE_NOTIFICATIONS allow`
+ * Texts come straight from Android ([CodeReceiver]), so the messages app's own
+ * notifications can be off. Pact can only see texts as they arrive, not the inbox.
  */
 object CodeToMac {
     const val MODULE = "code-to-mac"
     private const val PREFS = "pact_codetomac"
-    private const val FRESH_MS = 2 * 60 * 1000L
     private val RETRY_SECONDS = longArrayOf(2, 5, 15, 30)
     private val worker = Executors.newSingleThreadScheduledExecutor()
 
-    /** Codes already sent, as "message time + code": the app reposts its notification. */
-    private val sent = object : LinkedHashMap<String, Boolean>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>) = size > 32
-    }
-
-    fun handles(context: Context, pkg: String) =
-        pkg == runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
-
-    fun forward(context: Context, sbn: StatusBarNotification) {
+    fun forward(context: Context, from: String, text: String) {
         if (BuildConfig.MAC_ALERT_URL.isBlank()) return
-        val n = sbn.notification
-        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-        val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val last = runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }
-            .getOrNull()?.messages?.lastOrNull()
-        val text = last?.text?.toString()
-            ?: n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-            ?: n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-            ?: return
-        val at = last?.timestamp?.takeIf { it > 0L } ?: sbn.postTime
-        if (System.currentTimeMillis() - at > FRESH_MS) return
-        val code = CodeFinder.find(text) ?: return
-        synchronized(sent) { if (sent.put("$at $code", true) != null) return }
-
-        val from = last?.person?.name?.toString()?.takeIf { it.isNotBlank() } ?: title
-        val body = JSONObject().put("code", code).put("from", from).put("when", at).toString().toByteArray(Charsets.UTF_8)
         val app = context.applicationContext
+        val code = CodeFinder.find(text)
+        if (code == null) {
+            worker.execute { ModuleLog.log(app, MODULE, "a text without a code") }
+            return
+        }
+        val body = JSONObject().put("code", code).put("from", from).put("when", System.currentTimeMillis())
+            .toString().toByteArray(Charsets.UTF_8)
         worker.execute { send(app, body, 0) }
     }
 
@@ -75,15 +52,8 @@ object CodeToMac {
         }
     }
 
-    /** False while Android hides codes from Pact. */
-    fun canReadCodes(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 35) return true
-        val ops = context.getSystemService(AppOpsManager::class.java)
-        return runCatching {
-            ops.unsafeCheckOpNoThrow("android:receive_sensitive_notifications", context.applicationInfo.uid, context.packageName) ==
-                AppOpsManager.MODE_ALLOWED
-        }.getOrDefault(true)
-    }
+    fun canReadTexts(context: Context) =
+        context.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
 
     private fun note(context: Context, ok: Boolean, text: String) {
         ModuleLog.log(context, MODULE, text)

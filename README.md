@@ -40,13 +40,11 @@ Instagram needs its notification permission. Set its channels to Silent in Setti
 
 ### Codes to Mac
 
-Pact reads the messages app's notification, picks out the code (`CodeFinder`) and sends only the code and the sender to `/code` on the Mac. If the Mac can't be reached within about a minute, the code is dropped. It holds no SMS permission, which bank apps can object to in a sideloaded app. Android 15+ hides codes from notification listeners, so allow Pact once:
+Pact gets each text as it arrives (`CodeReceiver`, so the messages app's notifications can be off), picks out the code (`CodeFinder`) and sends only the code and the sender to `/code` on the Mac. If the Mac can't be reached within about a minute, the code is dropped. Allow it once:
 
 ```bash
-adb shell cmd appops set app.pact RECEIVE_SENSITIVE_NOTIFICATIONS allow
+adb shell pm grant app.pact android.permission.RECEIVE_SMS
 ```
-
-Android reads that when the listener connects: reinstall Pact, restart the phone, or switch its notification access off and on afterwards. The grant survives updates, not an uninstall.
 
 ### Limits and the rest
 

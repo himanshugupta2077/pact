@@ -32,6 +32,18 @@ class CodeFinderTest {
         finds("2026", "Your OTP is 2026")
     }
 
+    /** Wordings seen on the phone, with made-up numbers. */
+    @Test
+    fun realWordings() {
+        finds("482913", "Use OTP 482913 to verify your mobile number on Shop. OTP is valid for 5 minutes only.\n@www.shop.example #482913")
+        finds("482913", "Your TATA 1mg OTP is 482913. Stay safe and healthy :) Message ID: QVRZBd4yGDH")
+        finds("482913", "Dear Customer, Your one time password is 482913 and is valid for 5 mins.\n\n@www.shop.example #482913 -SHOP -Shop 247")
+        finds("482913", "Your CIBIL OTP is 482913 (Ref: CIB771204). It is valid for 180 seconds.R5COfbv/QGF -CIBIL")
+        finds("482913", "Dear User 482913 is OTP for Online Permit Booking Registration. Valid for 10 minutes. Thank You")
+        nothing("Amount Spent: Rs.649 with HDFC Bank Credit Card 4321 at NETFLIX on 2026-12-15:01:53:50 This transaction was completed without any additional authentication factor mandated by RBI. Not You? To Block and Reissue, please call 18002586161 or SMS BLOCK CC 4321 to 7308080808")
+        nothing("Total amount: INR 12,345.67\nDue date: January 02, 2027\n\nTap on the link to pay: https://link.cred.club/CREDIN/link/G5My__12 and avoid late payment fees. - CRED")
+    }
+
     @Test
     fun messagesWithoutACode() {
         nothing("Rs 5000 debited from A/c XX1234 on 15-12-26. Ref 604512. Avl bal Rs 12345. Never share your OTP or PIN.")

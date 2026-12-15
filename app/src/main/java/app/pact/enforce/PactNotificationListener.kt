@@ -4,7 +4,6 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import app.pact.PactApp
-import app.pact.macalert.CodeToMac
 import app.pact.macalert.MacAlert
 import app.pact.modules.Module
 
@@ -36,9 +35,6 @@ class PactNotificationListener : NotificationListenerService() {
         if (sbn.packageName in MacAlert.PACKAGES && app.modules.isOn(Module.MAC_ALERTS)) {
             MacAlert.forward(app, sbn)
             runCatching { cancelNotification(sbn.key) }
-        }
-        if (app.modules.isOn(Module.CODE_TO_MAC) && CodeToMac.handles(app, sbn.packageName)) {
-            CodeToMac.forward(app, sbn)
         }
         if (app.engine.shouldBlock(sbn.packageName)) {
             runCatching { cancelNotification(sbn.key) }

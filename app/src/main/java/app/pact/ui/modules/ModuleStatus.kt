@@ -96,7 +96,7 @@ object ModuleStatuses {
         }
         Module.MAC_ALERTS -> macLink(app, MacAlert.lastResult(app), "Sent", "for Instagram")
         Module.CODE_TO_MAC ->
-            if (!CodeToMac.canReadCodes(app)) ModuleStatus(Tone.BAD, "Codes are hidden", "by Android · see this page")
+            if (!CodeToMac.canReadTexts(app)) ModuleStatus(Tone.BAD, "No SMS permission", "· see this page")
             else macLink(app, CodeToMac.lastResult(app), "Copied", "for a code")
     }
 

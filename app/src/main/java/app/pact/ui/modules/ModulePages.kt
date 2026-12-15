@@ -356,10 +356,10 @@ fun CodeToMacContent() {
     val context = LocalContext.current
     Heading("How it works")
     Body("When a text message with a one-time code arrives, the code goes to the Mac over Tailscale and lands on its clipboard. Only the code and the sender are sent. If the Mac is asleep or away for a minute, the code is dropped.")
-    if (!CodeToMac.canReadCodes(context)) {
+    if (!CodeToMac.canReadTexts(context)) {
         Spacer(Modifier.height(16.dp))
-        Heading("Android is hiding codes from Pact")
-        Body("Allow it once from the Mac, then switch Pact's notification access off and on:\nadb shell cmd appops set app.pact RECEIVE_SENSITIVE_NOTIFICATIONS allow")
+        Heading("Pact can't see texts")
+        Body("Allow it once from the Mac:\nadb shell pm grant app.pact android.permission.RECEIVE_SMS")
     }
     Spacer(Modifier.height(16.dp))
     Heading("Recent")
