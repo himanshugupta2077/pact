@@ -17,6 +17,7 @@ enum class Module(val id: String, val title: String, val blurb: String, val defa
     HELPER("helper", "Helper", "Pact's own shell-level helper, started over wireless debugging. Replaces Shizuku.", true),
     HOTSPOT("hotspot", "Hotspot", "Turns the Wi-Fi hotspot on when the Mac loses internet.", true),
     MAC_ALERTS("mac-alerts", "Instagram to Mac", "Sends Instagram notifications to the Mac, which alerts you for the people it watches, and clears them here.", true),
+    CODE_TO_MAC("code-to-mac", "Codes to Mac", "Copies the one-time code in a new text message to the Mac's clipboard.", true),
     ;
 
     companion object {

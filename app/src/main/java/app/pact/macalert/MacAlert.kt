@@ -139,8 +139,9 @@ object MacAlert {
 
     private fun pendingFile(context: Context) = File(context.filesDir, "macalert/pending.jsonl")
 
-    private fun post(token: String, body: ByteArray): Pair<Int, String> {
-        val conn = (URL(BuildConfig.MAC_ALERT_URL).openConnection() as HttpURLConnection).apply {
+    /** Answers (http status, reply text). */
+    internal fun post(token: String, body: ByteArray, url: URL = URL(BuildConfig.MAC_ALERT_URL)): Pair<Int, String> {
+        val conn = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 5_000
             readTimeout = 5_000
             requestMethod = "POST"
@@ -159,7 +160,7 @@ object MacAlert {
         }
     }
 
-    private fun token(context: Context): String? {
+    internal fun token(context: Context): String? {
         val file = File(context.filesDir, "macalert/token")
         val token = runCatching { file.readText().trim() }.getOrNull() ?: return null
         return token.takeIf { it.length >= 16 }

@@ -31,6 +31,7 @@ import app.pact.modules.Module
 import app.pact.ui.modules.BlackAndWhiteContent
 import app.pact.ui.modules.HelperContent
 import app.pact.ui.modules.HotspotContent
+import app.pact.ui.modules.CodeToMacContent
 import app.pact.ui.modules.MacAlertsContent
 import app.pact.ui.modules.LimitsContent
 import app.pact.ui.modules.ModulePage
@@ -169,6 +170,7 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                     Module.HELPER -> HelperContent(app)
                     Module.HOTSPOT -> HotspotContent(app)
                     Module.MAC_ALERTS -> MacAlertsContent(app)
+                    Module.CODE_TO_MAC -> CodeToMacContent()
                     Module.SCREEN_TIME -> Unit
                 }
             }

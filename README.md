@@ -13,6 +13,7 @@ Android app for the Nothing Phone 2, built from modules. Each one is switched on
 | Helper | `helper` | Pact's own shell-level helper (replaces Shizuku, which BHIM flags as a rooting app) |
 | Hotspot | `hotspot` | The Mac's hotspot relay (LAN :8080, ntfy, Bluetooth), moved in from mac-menu-toolkit |
 | Instagram to Mac | `mac-alerts` | Sends each Instagram notification to the Mac over Tailscale and clears it on the phone. The Mac (mac-menu-toolkit, Instagram alerts) decides who to alert for. Needs `macAlertUrl` in `pact.local.json` and the Mac's token in `files/macalert/token` (below) |
+| Codes to Mac | `code-to-mac` | Copies the one-time code in a new text message to the Mac's clipboard. Same Mac address and token as Instagram to Mac, plus one permission (below) |
 
 ### Helper
 
@@ -36,6 +37,16 @@ Set `macAlertUrl` to the Mac's Tailscale name, `http://<mac>.<tailnet>.ts.net:47
 ```
 
 Instagram needs its notification permission. Set its channels to Silent in Settings so nothing buzzes before Pact clears them.
+
+### Codes to Mac
+
+Pact reads the messages app's notification, picks out the code (`CodeFinder`) and sends only the code and the sender to `/code` on the Mac. If the Mac can't be reached within about a minute, the code is dropped. It holds no SMS permission, which bank apps can object to in a sideloaded app. Android 15+ hides codes from notification listeners, so allow Pact once:
+
+```bash
+adb shell cmd appops set app.pact RECEIVE_SENSITIVE_NOTIFICATIONS allow
+```
+
+Android reads that when the listener connects: reinstall Pact, restart the phone, or switch its notification access off and on afterwards. The grant survives updates, not an uninstall.
 
 ### Limits and the rest
 

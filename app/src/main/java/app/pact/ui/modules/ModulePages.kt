@@ -57,6 +57,7 @@ import app.pact.PactApp
 import app.pact.enforce.PactAdmin
 import app.pact.helper.Helper
 import app.pact.hotspot.Relay
+import app.pact.macalert.CodeToMac
 import app.pact.macalert.MacAlert
 import app.pact.modules.Module
 import app.pact.ui.common.LockedNote
@@ -348,4 +349,19 @@ fun MacAlertsContent(app: PactApp) {
     Spacer(Modifier.height(16.dp))
     Heading("Recent")
     LogLines(ModuleLog.tail(context, MacAlert.MODULE, 20))
+}
+
+@Composable
+fun CodeToMacContent() {
+    val context = LocalContext.current
+    Heading("How it works")
+    Body("When a text message with a one-time code arrives, the code goes to the Mac over Tailscale and lands on its clipboard. Only the code and the sender are sent. If the Mac is asleep or away for a minute, the code is dropped.")
+    if (!CodeToMac.canReadCodes(context)) {
+        Spacer(Modifier.height(16.dp))
+        Heading("Android is hiding codes from Pact")
+        Body("Allow it once from the Mac, then switch Pact's notification access off and on:\nadb shell cmd appops set app.pact RECEIVE_SENSITIVE_NOTIFICATIONS allow")
+    }
+    Spacer(Modifier.height(16.dp))
+    Heading("Recent")
+    LogLines(ModuleLog.tail(context, CodeToMac.MODULE, 20))
 }
