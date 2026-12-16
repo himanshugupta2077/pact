@@ -39,6 +39,7 @@ import app.pact.ui.modules.ModulesScreen
 import app.pact.ui.modules.PaymentContent
 import app.pact.ui.modules.ProtectionContent
 import app.pact.ui.modules.WebsitesContent
+import app.pact.ui.outbox.OutboxScreen
 import app.pact.ui.setup.SetupScreen
 import app.pact.ui.theme.PactTheme
 import app.pact.util.hasAccessibility
@@ -126,7 +127,13 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                 permissionsMissing = !usageOk.value || !accessOk.value || !notificationOk.value,
                 onOpenSetup = { navController.navigate("setup") },
                 onOpenModule = { m ->
-                    navController.navigate(if (m == Module.SCREEN_TIME) "screen-time" else "module/${m.id}")
+                    navController.navigate(
+                        when (m) {
+                            Module.SCREEN_TIME -> "screen-time"
+                            Module.OUTBOX -> "outbox"
+                            else -> "module/${m.id}"
+                        },
+                    )
                 },
             )
         }
@@ -147,6 +154,15 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                     navController.navigate("apps") { launchSingleTop = true }
                 },
             )
+        }
+        composable(
+            route = "outbox",
+            enterTransition = { fadeIn(fade) + slideInHorizontally(tween(200)) { it / 12 } },
+            exitTransition = { fadeOut(tween(100)) },
+            popEnterTransition = { fadeIn(fade) },
+            popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 12 } },
+        ) {
+            OutboxScreen(onBack = { navController.popBackStack() })
         }
         composable(
             route = "module/{id}",
@@ -171,7 +187,7 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                     Module.HOTSPOT -> HotspotContent(app)
                     Module.MAC_ALERTS -> MacAlertsContent(app)
                     Module.CODE_TO_MAC -> CodeToMacContent()
-                    Module.SCREEN_TIME -> Unit
+                    Module.SCREEN_TIME, Module.OUTBOX -> Unit
                 }
             }
         }

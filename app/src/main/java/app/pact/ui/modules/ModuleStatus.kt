@@ -12,6 +12,7 @@ import app.pact.enforce.PactAdmin
 import app.pact.helper.Helper
 import app.pact.hotspot.Relay
 import app.pact.modules.Module
+import app.pact.outbox.OutboxClient
 
 /** Traffic-light meaning, the same on every screen. */
 enum class Tone { GOOD, WATCH, BAD, ACTIVE, OFF }
@@ -98,6 +99,18 @@ object ModuleStatuses {
         Module.CODE_TO_MAC ->
             if (!CodeToMac.canReadTexts(app)) ModuleStatus(Tone.BAD, "No SMS permission", "· see this page")
             else macLink(app, CodeToMac.lastResult(app), "Copied", "for a code")
+        Module.OUTBOX -> outbox(app)
+    }
+
+    /** From the last count the Outbox screen read; the home screen itself never calls the Mac. */
+    private fun outbox(app: PactApp): ModuleStatus {
+        if (!OutboxClient.configured()) return ModuleStatus(Tone.WATCH, "Not set up", "· hubUrl in pact.local.json")
+        if (OutboxClient.token(app) == null) return ModuleStatus(Tone.WATCH, "Not set up", "· files/hub/token")
+        val (n, at) = OutboxClient.lastCount(app)
+        if (at == 0L) return ModuleStatus(Tone.GOOD, "Ready", "· open to load")
+        val age = (System.currentTimeMillis() - at) / 60_000L
+        val rest = if (age > 60) "to review · ${agoText(age)}" else "to review"
+        return ModuleStatus(if (n > 0) Tone.WATCH else Tone.GOOD, "$n", rest)
     }
 
     private fun macLink(app: PactApp, last: Triple<Long, Long, String>, done: String, waitingFor: String): ModuleStatus {

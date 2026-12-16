@@ -14,6 +14,7 @@ Android app for the Nothing Phone 2, built from modules. Each one is switched on
 | Hotspot | `hotspot` | The Mac's hotspot relay (LAN :8080, ntfy, Bluetooth), moved in from mac-menu-toolkit |
 | Instagram to Mac | `mac-alerts` | Sends each Instagram notification to the Mac over Tailscale and clears it on the phone. The Mac (mac-menu-toolkit, Instagram alerts) decides who to alert for. Needs `macAlertUrl` in `pact.local.json` and the Mac's token in `files/macalert/token` (below) |
 | Codes to Mac | `code-to-mac` | Copies the one-time code in a new text message to the Mac's clipboard. Same Mac address and token as Instagram to Mac, plus one permission (below) |
+| Outbox | `outbox` | Messages an AI drafted on the Mac (Slack, email, Teams): review, edit, redo and send them from the phone. Needs `hubUrl` in `pact.local.json` and the Mac's token in `files/hub/token` (below) |
 
 ### Helper
 
@@ -45,6 +46,19 @@ Pact gets each text as it arrives (`CodeReceiver`, so the messages app's notific
 ```bash
 adb shell pm grant app.pact android.permission.RECEIVE_SMS
 ```
+
+### Outbox
+
+The phone side of the Mac's Outbox app: the same queue, with the same features. Tabs To review, Sent and Dropped; one row per person with tags to filter by; a page per person with the latest Slack messages and each draft as a card. Edits save a second after typing stops. Tell the AI what to change, Still needed?, Undo, Drop and Back to review all run on the Mac. Slack drafts to one known person go out with Send; the rest are copied, sent by hand, then marked sent.
+
+Set `hubUrl` to the Mac's Tailscale name and port, `http://<mac>.<tailnet>.ts.net:<port>`, no trailing slash. Then put the Mac's token in `files/hub/token` over adb, the same way as for Instagram to Mac. Every request carries it as a bearer token, and goes out only while Tailscale is on: Pact refuses when the phone's active network isn't a VPN, and binds the request to that network.
+
+Privacy and safety:
+
+- Message text, names and the token never touch the phone's storage or the log. The screen keeps them in memory; only the number of drafts waiting is saved, for the home row. The log says "loaded", "send ok" or an http status, nothing more.
+- The Outbox screens set `FLAG_SECURE`: no screenshots, and a blank card in recents.
+- Copy marks the clip as sensitive, so keyboards don't show it in clipboard history.
+- Send asks for the fingerprint or the phone's PIN first (Android 11 or newer, with a screen lock). It then saves the text, checks the Mac kept exactly that, and sends with the SHA-256 of the saved text. The Mac refuses if it differs, and warns first if the conversation moved on or the text looks like it holds a secret.
 
 ### Limits and the rest
 

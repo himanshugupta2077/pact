@@ -38,6 +38,7 @@ android {
         buildConfigField("String", "SHIP_DEVICE_ID", asBuildConfigString(pactLocalText(pactLocalValues, "phoneDeviceId")))
         buildConfigField("String", "SHIP_HOSTNAME", asBuildConfigString(pactLocalText(pactLocalValues, "phoneHostname")))
         buildConfigField("String", "MAC_ALERT_URL", asBuildConfigString(pactLocalText(pactLocalValues, "macAlertUrl")))
+        buildConfigField("String", "HUB_URL", asBuildConfigString(pactLocalText(pactLocalValues, "hubUrl").trimEnd('/')))
     }
 
     buildTypes {
@@ -48,6 +49,7 @@ android {
                 val values = pactLocal(tabletConfig)
                 buildConfigField("String", "SHIP_DEVICE_ID", asBuildConfigString(""))
                 buildConfigField("String", "MAC_ALERT_URL", asBuildConfigString(""))
+                buildConfigField("String", "HUB_URL", asBuildConfigString(""))
                 mapOf("SHIP_UPLOAD_URL" to "uploadUrl",
                     "SHIP_HOSTNAME" to "phoneHostname").forEach { (field, key) ->
                     val value = pactLocalText(values, key)

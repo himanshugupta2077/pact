@@ -14,7 +14,7 @@ import app.pact.enforce.PactAdmin
 import kotlinx.coroutines.*
 
 class TabletApp : PactApp() {
-    override val modulesOffByDefault = setOf(app.pact.modules.Module.HELPER, app.pact.modules.Module.HOTSPOT, app.pact.modules.Module.MAC_ALERTS, app.pact.modules.Module.CODE_TO_MAC)
+    override val modulesOffByDefault = setOf(app.pact.modules.Module.HELPER, app.pact.modules.Module.HOTSPOT, app.pact.modules.Module.MAC_ALERTS, app.pact.modules.Module.CODE_TO_MAC, app.pact.modules.Module.OUTBOX)
 
     override fun startUploader() {
         if (getSystemService(DevicePolicyManager::class.java).isDeviceOwnerApp(packageName)) {
