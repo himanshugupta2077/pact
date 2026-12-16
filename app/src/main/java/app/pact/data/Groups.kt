@@ -21,6 +21,8 @@ data class AppGroup(
     val windowMode: String = WindowMode.NONE.name,
     val windowStartMinutes: Int = 0,
     val windowEndMinutes: Int = 0,
+    /** Hosts closed in browsers whenever the group is blocked, comma-separated. */
+    val sites: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val window: WindowMode
@@ -29,6 +31,10 @@ data class AppGroup(
     val hasWindow: Boolean
         get() = window != WindowMode.NONE && windowStartMinutes != windowEndMinutes
 }
+
+/** "YouTube.com, https://www.netflix.com/browse" -> youtube.com, netflix.com. Anything that isn't a domain is dropped. */
+fun sitesOf(raw: String): Set<String> =
+    raw.split(',', ' ', '\n').mapNotNullTo(LinkedHashSet()) { part -> FocusStore.hostOf(part)?.takeIf { '.' in it } }
 
 @Entity(
     tableName = "app_group_members",
@@ -70,6 +76,7 @@ data class AppGroupWithMembers(
         windowStartMinutes = group.windowStartMinutes,
         windowEndMinutes = group.windowEndMinutes,
         packages = packageNames,
+        sites = sitesOf(group.sites),
     )
 }
 
@@ -81,6 +88,7 @@ data class GroupRule(
     val windowStartMinutes: Int = 0,
     val windowEndMinutes: Int = 0,
     val packages: Set<String>,
+    val sites: Set<String> = emptySet(),
 ) {
     val window: WindowMode
         get() = runCatching { WindowMode.valueOf(windowMode) }.getOrDefault(WindowMode.NONE)

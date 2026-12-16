@@ -104,9 +104,9 @@ fun ModulePage(
             Spacer(Modifier.height(20.dp))
             SwitchRow(
                 title = if (on) "On" else "Off",
-                body = "Changes apply at once.",
+                body = if (module.locked && !unlocked) "Locked. Change it from the Mac: pact-unlock module ${module.id} on|off" else "Changes apply at once.",
                 checked = on,
-                enabled = unlocked,
+                enabled = unlocked || !module.locked,
                 onChange = { app.modules.set(module, it) },
             )
             Spacer(Modifier.height(24.dp))
@@ -306,13 +306,15 @@ fun PaymentContent(app: PactApp) {
 @Composable
 fun ProtectionContent(app: PactApp, onOpenSetup: () -> Unit) {
     val context = LocalContext.current
+    val unlocked = rememberUnlocked()
     Heading("Right now")
+    FactRow("Limits, hours and sites", if (unlocked) "Unlocked" else "Locked to the Mac", if (unlocked) Tone.WATCH else Tone.GOOD)
     FactRow("Uninstall", if (PactAdmin.isActive(context)) "Blocked" else "Allowed", if (PactAdmin.isActive(context)) Tone.GOOD else Tone.WATCH)
     FactRow("Accessibility", if (ModuleStatuses.accessibilityOn(context)) "On" else "Off", if (ModuleStatuses.accessibilityOn(context)) Tone.GOOD else Tone.BAD)
     FactRow("Usage access", if (hasUsageAccess(context)) "On" else "Off", if (hasUsageAccess(context)) Tone.GOOD else Tone.BAD)
     FactRow("Notification access", if (hasNotificationAccess(context)) "On" else "Off", if (hasNotificationAccess(context)) Tone.GOOD else Tone.WATCH)
     Spacer(Modifier.height(12.dp))
-    Body("Pact turns its accessibility service back on if it goes off (not while payment mode or the kill switch has it off). With Limits on, it also keeps automatic time on and wireless debugging off. To uninstall Pact, run pact-unlock release from the Mac first.")
+    Body("Pact closes the Settings pages that could switch it off and turns its accessibility service back on if it goes off (not while payment mode or the payment switch has it off). With Limits on, it also keeps automatic time on and wireless debugging off. To uninstall Pact, run pact-unlock release from the Mac first.")
     Spacer(Modifier.height(16.dp))
     LinkRow("Permissions", onOpenSetup)
 }

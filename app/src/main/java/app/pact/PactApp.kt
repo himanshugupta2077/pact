@@ -128,6 +128,9 @@ open class PactApp : Application() {
         // A payment-app session left over from a crash or reboot: nothing is watching it now.
         BankMode.restore(this, "Pact restarted")
         scope.launch { BankMode.watch(this@PactApp) }
+        // Its time may have run out while Pact wasn't running (a reboot, a killed process).
+        KillSwitch.releaseIfDue(this)
+        scope.launch { KillSwitch.watch(this@PactApp) }
         scope.launch { runCatching { PaymentLaunchActivity.publishShortcuts(this@PactApp) } }
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
@@ -211,16 +214,20 @@ open class PactApp : Application() {
     /** Puts back what a person could switch off to get around Pact. */
     @Synchronized
     fun holdSettings() {
-        if (!BankMode.isActive(this) && !KillSwitch.isOn(this) && SecureSettings.ensureAccessibility(this)) {
+        KillSwitch.releaseIfDue(this)
+        val killed = KillSwitch.isOn(this)
+        if (!BankMode.isActive(this) && !killed && SecureSettings.ensureAccessibility(this)) {
             Log.i("Pact", "accessibility service was off; turned it back on")
         }
-        if (!modules.isOn(Module.PROTECTION) || KillSwitch.isOn(this)) return
-        // Guards the limits against on-phone adb. Pact's own helper start is let through.
-        if (modules.isOn(Module.LIMITS) && !Helper.starting && SecureSettings.disableWirelessDebugging(this)) {
-            Log.i("Pact", "turned wireless debugging off")
-        }
-        if (modules.isOn(Module.LIMITS) && SecureSettings.keepAutomaticTime(this)) {
+        if (!modules.isOn(Module.PROTECTION) || !modules.isOn(Module.LIMITS)) return
+        // Payment apps don't mind automatic time, so it stays on through the payment switch too.
+        if (SecureSettings.keepAutomaticTime(this)) {
             Log.i("Pact", "turned automatic date and time back on")
+        }
+        // Guards the limits against on-phone adb. Pact's own helper start is let through, and so
+        // is the Mac while it has settings unlocked (pairing the helper needs wireless debugging).
+        if (!killed && !lock.isUnlocked() && !Helper.starting && SecureSettings.disableWirelessDebugging(this)) {
+            Log.i("Pact", "turned wireless debugging off")
         }
     }
 

@@ -5,7 +5,7 @@ Android app for the Nothing Phone 2, built from modules. Each one is switched on
 | Module | Id | What it does |
 |---|---|---|
 | Screen time | `screen-time` | Counts time per app, uploads the day to the VPS every 5 minutes, and shows today on every device (page and home-screen widget) |
-| Limits | `limits` | Daily limits and blocked hours for apps and groups (items 1–5 and 8 below) |
+| Limits | `limits` | Daily limits and blocked hours for apps and groups, and each group's websites (items 1–5 and 8 below) |
 | Websites | `websites` | Item 6 below |
 | Black and white | `black-and-white` | Item 7 below |
 | Payment mode | `payment` | While BHIM, GPay, Paytm, iMobile or YONO is open: accessibility, Developer options, USB and wireless debugging off; exact restore after |
@@ -15,6 +15,15 @@ Android app for the Nothing Phone 2, built from modules. Each one is switched on
 | Instagram to Mac | `mac-alerts` | Sends each Instagram notification to the Mac over Tailscale and clears it on the phone. The Mac (mac-menu-toolkit, Instagram alerts) decides who to alert for. Needs `macAlertUrl` in `pact.local.json` and the Mac's token in `files/macalert/token` (below) |
 | Codes to Mac | `code-to-mac` | Copies the one-time code in a new text message to the Mac's clipboard. Same Mac address and token as Instagram to Mac, plus one permission (below) |
 | Outbox | `outbox` | Messages an AI drafted on the Mac (Slack, email, Teams): review, edit, redo and send them from the phone. Needs `hubUrl` in `pact.local.json` and the Mac's token in `files/hub/token` (below) |
+
+### Kill switch
+
+The card at the top of the home screen, for when a payment app still complains with payment mode on. **Off 5 min**, **Off 20 min** or **Off 1 hour** switches off every accessibility service (Pact's too), Developer options, USB and wireless debugging and the Tailscale VPN, then puts it all back by itself. There is no "off until I turn it on".
+
+- It asks first: the limits in force ("Social · allowed only 11:00 AM – 8:00 PM, 30 min a day"), that it is for payments and things that can't wait, and how often it was used this week.
+- With accessibility off nothing is blocked, so it ends at once when an app Pact would block comes to the front, or when Settings opens while the lock is on. A blocked site in a browser is not caught during those minutes.
+- The time runs on the boot clock: changing the phone's time doesn't stretch it and a reboot ends it. A foreground service keeps the countdown notification (with **Turn back on now**) and an exact alarm ends it if Pact's process was killed.
+- Every use is logged in `files/kill-log.csv`: when, on or off, minutes, and why it ended.
 
 ### Helper
 
@@ -65,13 +74,13 @@ Privacy and safety:
 1. List launcher apps and today’s foreground time
 2. Set a per-app daily limit (minutes) and time window
 3. Block the app after the limit (AccessibilityService + full-screen cover)
-4. App groups with a shared daily limit and time window
+4. App groups with a shared daily limit and time window. A group also has a **Websites** list (youtube.com, netflix.com): those sites close in the browser whenever the group's apps are blocked, by its hours or its limit, with the Websites module on or off.
 5. **No way to ask for more time.** A hit limit stays hit until the next day or the window opens.
-6. **Blocked websites** — sites such as youtube.com stay closed in Chrome, Brave, Firefox and other common browsers, so a banned app can't be opened in the browser instead. Edit the list on the setup screen.
+6. **Blocked websites** — sites on the Websites module's list stay closed all day in Chrome, Brave, Firefox and other common browsers, so a banned app can't be opened in the browser instead. Pact reads the address bar, goes back, and goes home if the site is still there. A browser it doesn't know (not in `SiteBlocker.URL_BAR_IDS`) is not covered.
 7. **Black and white** — the screen stays grey, with color during calls using the camera or showing WhatsApp remote video, and in apps switched to "Keep in color" on their page. Instead of switching it off, take **colour for 5 minutes** (the Colour quick-settings tile or the module page). It goes back to grey by itself; its notification counts down and offers +5, +10 and Grey now. Every peek is logged in `files/colour-log.csv` with the app in front.
 8. **Time-left pill** — a small "8m left · 12m of 20m" chip at the top of a limited app when it opens and at 10, 5 and 1 minutes left. It fades after 3 seconds; a tap or swipe dismisses it.
-9. **Locked settings** — limits, windows, groups, sites, colors and payment apps are read-only on the phone. They unlock only from a computer over USB (below).
-10. **Can't be uninstalled** — Pact is a device admin, so uninstalling and Force stop fail. Pact closes the Settings pages that would switch it off (its App info, device admin, usage access, notification access and accessibility pages), turns its accessibility service back on as soon as it goes off, keeps automatic date and time on, and turns Wireless debugging off.
+9. **Locked settings** — what decides blocking is read-only on the phone: limits, hours, groups and their websites, the blocked-sites list, the payment-app list, and the Limits, Websites and Protection switches. It unlocks only from a computer over USB (below). Black and white, the apps kept in color and the other modules can be changed on the phone at any time.
+10. **Can't be uninstalled** — Pact is a device admin, so uninstalling and Force stop fail. Pact closes the Settings pages that would switch it off (its App info, device admin, usage access, notification access and accessibility pages), turns its accessibility service back on as soon as it goes off, keeps automatic date and time on, and turns Wireless debugging off while the lock is on.
 
 Time spent staring at Pact’s lock overlay is not counted as app screen time, and blocked apps are muted while the overlay is up.
 
@@ -115,7 +124,7 @@ tools/pact-unlock hotspot on            # test the hotspot through the helper
 tools/pact-unlock release  # drop the device admin so `adb uninstall app.pact` works
 ```
 
-The unlock is refused unless the phone is plugged in with USB debugging on, and it ends on reboot. `reset-today` and `allow-site` need the same cable and USB debugging but not an unlock. `reset-today` hides today's earlier time from limits and the app screens; the upload to the VPS still reports what really happened.
+To change a limit, the hours, a group or its websites: `tools/pact-unlock`, edit on the phone within those minutes, then `tools/pact-unlock lock` (or let it run out). The unlock is refused unless the phone is plugged in with USB debugging on, and it ends on reboot. A new app or game is blocked only once it is added to a group. `reset-today` and `allow-site` need the same cable and USB debugging but not an unlock. `reset-today` hides today's earlier time from limits and the app screens; the upload to the VPS still reports what really happened.
 
 Pact itself, the default launcher, Settings, phone/dialer, and the permission controller are never blocked so you can recover.
 

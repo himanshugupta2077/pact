@@ -58,6 +58,9 @@ object BankMode {
 
     fun isActive(context: Context): Boolean = prefs(context).getLong(KEY_STARTED, 0L) > 0L
 
+    /** For working on Pact over USB: set by hand with run-as, never from the UI. */
+    fun keepAdb(context: Context): Boolean = prefs(context).getBoolean(KEY_KEEP_ADB, false)
+
     /** Called from the accessibility service. Returns true when it switched things off. */
     @Synchronized
     fun enter(context: Context, packageName: String): Boolean {
@@ -87,8 +90,7 @@ object BankMode {
         if (!saved) return false
 
         Log.i(TAG, "on for $packageName")
-        // For working on Pact over USB: set by hand with run-as, never from the UI.
-        val keepAdb = prefs.getBoolean(KEY_KEEP_ADB, false)
+        val keepAdb = keepAdb(context)
         runCatching {
             if (!keepAdb) {
                 if (adbWifi == 1) Settings.Global.putInt(resolver, ADB_WIFI_ENABLED, 0)
@@ -253,7 +255,8 @@ object BankMode {
         }
     }
 
-    private fun latestResumed(context: Context, from: Long, to: Long): String? {
+    /** The app whose screen came to the front last between [from] and [to]. Works with accessibility off. */
+    fun latestResumed(context: Context, from: Long, to: Long): String? {
         val usm = context.getSystemService(UsageStatsManager::class.java) ?: return null
         val events = runCatching { usm.queryEvents(from.coerceAtLeast(0L), to) }.getOrNull() ?: return null
         val resumeType = if (Build.VERSION.SDK_INT >= 29) {

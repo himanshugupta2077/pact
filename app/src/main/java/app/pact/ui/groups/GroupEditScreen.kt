@@ -57,6 +57,7 @@ import app.pact.PactApp
 import app.pact.data.AppGroupWithMembers
 import app.pact.data.InstalledApp
 import app.pact.data.WindowMode
+import app.pact.data.sitesOf
 import app.pact.ui.common.AppIcon
 import app.pact.ui.common.DEFAULT_WINDOW_END
 import app.pact.ui.common.DEFAULT_WINDOW_START
@@ -96,6 +97,7 @@ data class GroupEditState(
     val minutesText: String = "",
     val query: String = "",
     val selected: Set<String> = emptySet(),
+    val sitesText: String = "",
     val members: List<PickerApp> = emptyList(),
     val apps: List<PickerApp> = emptyList(),
     val missing: Boolean = false,
@@ -115,6 +117,7 @@ class GroupEditViewModel(
     private val minutesText = MutableStateFlow("")
     private val query = MutableStateFlow("")
     private val selected = MutableStateFlow<Set<String>>(emptySet())
+    private val sitesText = MutableStateFlow("")
     private val windowMode = MutableStateFlow(WindowMode.NONE)
     private val windowStart = MutableStateFlow(DEFAULT_WINDOW_START)
     private val windowEnd = MutableStateFlow(DEFAULT_WINDOW_END)
@@ -125,7 +128,7 @@ class GroupEditViewModel(
     private val tick = MutableStateFlow(0L)
 
     val state = combine(
-        combine(name, minutesText, query, selected) { n, m, q, s -> Quad(n, m, q, s) },
+        combine(name, minutesText, query, selected, sitesText) { n, m, q, s, sites -> Quad(n, m, q, s, sites) },
         combine(windowMode, windowStart, windowEnd, savedWindow) { mode, start, end, saved ->
             WindowDraft(mode, start, end, saved)
         },
@@ -170,6 +173,7 @@ class GroupEditViewModel(
             minutesText = form.minutes,
             query = form.query,
             selected = form.selected,
+            sitesText = form.sites,
             members = members,
             apps = rows,
             missing = groupId != null && catalog.ready && catalog.gone,
@@ -195,6 +199,7 @@ class GroupEditViewModel(
                     minutesText.value = existing.group.dailyLimitMinutes
                         .takeIf { it > 0 }?.toString().orEmpty()
                     selected.value = existing.packageNames
+                    sitesText.value = sitesOf(existing.group.sites).joinToString(", ")
                     val mode = existing.group.window
                     windowMode.value = mode
                     val hasWindow = existing.group.hasWindow
@@ -221,6 +226,10 @@ class GroupEditViewModel(
 
     fun onMinutes(value: String) {
         minutesText.value = value.filter { it.isDigit() }.take(4)
+    }
+
+    fun onSites(value: String) {
+        sitesText.value = value.take(2_000)
     }
 
     fun onSearch(value: String) {
@@ -262,6 +271,7 @@ class GroupEditViewModel(
                 windowMode = current.windowMode,
                 windowStartMinutes = current.windowStartMinutes,
                 windowEndMinutes = current.windowEndMinutes,
+                sites = current.sitesText,
             )
             onDone()
         }
@@ -280,6 +290,7 @@ class GroupEditViewModel(
         val minutes: String,
         val query: String,
         val selected: Set<String>,
+        val sites: String,
     )
 
     private data class WindowDraft(
@@ -408,6 +419,20 @@ fun GroupEditScreen(
                         PickerRow(row, enabled = unlocked, onToggle = { vm.toggle(row.packageName) })
                     }
                 }
+                if (!unlocked && state.sitesText.isNotBlank()) {
+                    Text(
+                        "Websites",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = scheme.onBackground,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                    )
+                    Text(
+                        "Closed in browsers whenever this group is blocked: ${state.sitesText}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    )
+                }
                 if (unlocked) {
                 Text(
                     "Daily limit",
@@ -455,6 +480,27 @@ fun GroupEditScreen(
                     onSave = { },
                     onRemove = vm::clearWindow,
                     showSaveButton = false,
+                )
+                Text(
+                    "Websites",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = scheme.onBackground,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
+                )
+                Text(
+                    "Closed in browsers whenever this group is blocked. Separate them with commas; youtube.com covers m.youtube.com too.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+                OutlinedTextField(
+                    value = state.sitesText,
+                    onValueChange = vm::onSites,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    placeholder = { Text("e.g. youtube.com, netflix.com") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = pactFieldColors(),
                 )
                 Text(
                     "Add apps",

@@ -3,6 +3,7 @@ package app.pact.engine
 import android.content.Context
 import android.os.SystemClock
 import app.pact.data.AppRule
+import app.pact.data.FocusStore
 import app.pact.data.GroupRule
 import app.pact.data.InstalledApps
 import app.pact.data.OverlayExclusionStore
@@ -279,7 +280,17 @@ class RuleEngine(
 
     fun groupRestrictionHit(group: GroupRule, now: Long = System.currentTimeMillis()): Boolean {
         if (group.hasLimit && groupUsedMs(group) >= group.dailyLimitMinutes * 60_000L) return true
-        return group.blocksAt(minutesOfDay())
+        return group.blocksAt(minutesOfDay(now))
+    }
+
+    /** The entry on a group's site list that covers [host] while that group is blocked, by its hours or its limit. */
+    fun blockedSite(host: String): String? {
+        if (!limitsOn) return null
+        for (group in groupIndex.all) {
+            val site = FocusStore.coveringSite(group.sites, host) ?: continue
+            if (groupRestrictionHit(group)) return site
+        }
+        return null
     }
 
     fun nextAvailableClock(packageName: String): String? {

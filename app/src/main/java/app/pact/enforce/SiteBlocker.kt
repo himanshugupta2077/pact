@@ -9,35 +9,35 @@ import app.pact.data.FocusStore
 
 /**
  * Reads the address bar of known browsers and leaves blocked sites.
- * First hit goes back; if the site is still open shortly after, it goes home.
+ * First hit goes back; if the site is still open shortly after, or Back does nothing, it goes home.
  */
-class SiteBlocker(private val service: AccessibilityService) {
+class SiteBlocker(private val service: AccessibilityService, private val home: () -> Unit) {
 
     private var lastCheckUptime = 0L
     private var lastBackUptime = 0L
     private var lastToastUptime = 0L
 
-    fun enforce(topPackage: String?, focus: FocusStore) {
+    /** [blocked] answers with the list entry that covers a host, or null when the host is fine. */
+    fun enforce(topPackage: String?, blocked: (String) -> String?) {
         val ids = URL_BAR_IDS[topPackage ?: return] ?: return
         val now = SystemClock.uptimeMillis()
         if (now - lastCheckUptime < 300L) return
         lastCheckUptime = now
 
-        val host = blockedHost(topPackage, ids, focus) ?: return
+        val host = blockedHost(topPackage, ids, blocked) ?: return
         if (now - lastBackUptime < 600L) return
         val recentlyBacked = now - lastBackUptime < 2_500L
         lastBackUptime = now
-        service.performGlobalAction(
-            if (recentlyBacked) AccessibilityService.GLOBAL_ACTION_HOME
-            else AccessibilityService.GLOBAL_ACTION_BACK,
-        )
+        // The system's Back action can be broken (it then answers false): go home instead.
+        val wentBack = !recentlyBacked && service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        if (!wentBack) home()
         if (now - lastToastUptime > 3_000L) {
             lastToastUptime = now
             Toast.makeText(service, "$host is blocked", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun blockedHost(pkg: String, ids: List<String>, focus: FocusStore): String? {
+    private fun blockedHost(pkg: String, ids: List<String>, blocked: (String) -> String?): String? {
         val root = service.rootInActiveWindow ?: return null
         try {
             if (root.packageName?.toString() != pkg) return null
@@ -48,7 +48,7 @@ class SiteBlocker(private val service: AccessibilityService) {
                         // Leave the bar alone while it is being typed into.
                         if (node.isFocused) return null
                         val host = FocusStore.hostOf(node.text?.toString()) ?: continue
-                        focus.blockedSiteFor(host)?.let { return it }
+                        blocked(host)?.let { return it }
                     }
                 } finally {
                     nodes.forEach { it.recycleCompat() }

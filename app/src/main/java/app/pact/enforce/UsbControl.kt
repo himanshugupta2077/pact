@@ -28,7 +28,8 @@ class UsbControl : BroadcastReceiver() {
                     resultData = "refused: the phone is not plugged in with USB debugging on"
                     return
                 }
-                "nothing to unlock: every setting is edited on the phone now"
+                app.lock.unlock(intent.getIntExtra("minutes", 15))
+                "unlocked for ${app.lock.remainingMs() / 60_000L + 1} min"
             }
             ACTION_RESET_TODAY -> {
                 if (!usbConnected(context)) {
@@ -121,7 +122,8 @@ class UsbControl : BroadcastReceiver() {
                 return
             }
             ACTION_LOCK -> {
-                "nothing to lock: every setting is edited on the phone now"
+                app.lock.lock()
+                "locked"
             }
             ACTION_RELEASE -> {
                 PactAdmin.release(context)
@@ -142,8 +144,10 @@ class UsbControl : BroadcastReceiver() {
     }
 
     private fun status(context: Context, app: PactApp): String = buildString {
-                append(if (KillSwitch.isOn(context)) "KILL SWITCH ON; " else "")
-                append("device admin ")
+                append(if (KillSwitch.isOn(context)) "PAYMENT SWITCH ON; " else "")
+                val left = app.lock.remainingMs()
+                append(if (left > 0L) "unlocked, ${left / 60_000L + 1} min left" else "locked")
+                append("; device admin ")
                 append(if (PactAdmin.isActive(context)) "on" else "off")
                 append("; helper ")
                 append(if (Helper.isRunning(context)) "running" else "not running")

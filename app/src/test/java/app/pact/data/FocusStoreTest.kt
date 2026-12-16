@@ -19,4 +19,28 @@ class FocusStoreTest {
         assertNull(FocusStore.hostOf(""))
         assertNull(FocusStore.hostOf(null))
     }
+
+    @Test
+    fun aSiteCoversItsSubdomainsOnly() {
+        val sites = setOf("youtube.com", "x.com", "m.facebook.com")
+        assertEquals("youtube.com", FocusStore.coveringSite(sites, "youtube.com"))
+        assertEquals("youtube.com", FocusStore.coveringSite(sites, "music.m.youtube.com"))
+        assertEquals("m.facebook.com", FocusStore.coveringSite(sites, "m.facebook.com"))
+        assertNull(FocusStore.coveringSite(sites, "facebook.com"))
+        assertNull(FocusStore.coveringSite(sites, "notyoutube.com"))
+        assertNull(FocusStore.coveringSite(sites, "netflix.com"))
+        assertNull(FocusStore.coveringSite(sites, "com"))
+        assertNull(FocusStore.coveringSite(emptySet(), "x.com"))
+    }
+
+    @Test
+    fun aGroupsWebsiteListIsCleaned() {
+        assertEquals(
+            setOf("youtube.com", "netflix.com", "hotstar.com"),
+            sitesOf("YouTube.com, https://www.netflix.com/browse\nhotstar.com,,youtube.com"),
+        )
+        assertEquals(setOf("x.com", "reddit.com"), sitesOf("x.com reddit.com"))
+        assertEquals(emptySet<String>(), sitesOf("localhost, not a site!, "))
+        assertEquals(emptySet<String>(), sitesOf(""))
+    }
 }

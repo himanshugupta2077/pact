@@ -29,15 +29,13 @@ class FocusStore(context: Context, private val lock: EditLock) {
     private val _paymentApps = MutableStateFlow(readSet(KEY_PAYMENT_APPS, DEFAULT_PAYMENT_APPS))
     val paymentApps: StateFlow<Set<String>> = _paymentApps
 
-    fun setGrayscale(on: Boolean, bypassLock: Boolean = false) {
-        if (!bypassLock && !lock.isUnlocked()) return
+    fun setGrayscale(on: Boolean) {
         prefs.edit().putBoolean(KEY_GRAYSCALE, on).apply()
         _grayscale.value = on
     }
 
     @Synchronized
     fun setKeepInColor(packageName: String, on: Boolean) {
-        if (!lock.isUnlocked()) return
         val next = if (on) _colorApps.value + packageName else _colorApps.value - packageName
         prefs.edit().putStringSet(KEY_COLOR_APPS, next).apply()
         _colorApps.value = next
@@ -72,16 +70,7 @@ class FocusStore(context: Context, private val lock: EditLock) {
     }
 
     /** The blocked entry that covers [host] (the domain itself or any subdomain). */
-    fun blockedSiteFor(host: String): String? {
-        val sites = _blockedSites.value
-        var h = host
-        while (true) {
-            if (h in sites) return h
-            val dot = h.indexOf('.')
-            if (dot < 0 || dot == h.length - 1) return null
-            h = h.substring(dot + 1)
-        }
-    }
+    fun blockedSiteFor(host: String): String? = coveringSite(_blockedSites.value, host)
 
     private fun readSet(key: String, fallback: Set<String>): Set<String> {
         if (!prefs.contains(key)) return fallback
@@ -126,6 +115,17 @@ class FocusStore(context: Context, private val lock: EditLock) {
             "com.whatsapp.mediacomposer.ui.app.MediaComposerActivity",
             "com.whatsapp.gallerypicker.ui.MediaPickerActivity",
         )
+
+        /** The entry in [sites] that covers [host]: the domain itself or a parent of it. */
+        fun coveringSite(sites: Set<String>, host: String): String? {
+            var h = host
+            while (true) {
+                if (h in sites) return h
+                val dot = h.indexOf('.')
+                if (dot < 0 || dot == h.length - 1) return null
+                h = h.substring(dot + 1)
+            }
+        }
 
         /** "https://www.YouTube.com/watch?v=1" -> "youtube.com". */
         fun hostOf(raw: String?): String? {

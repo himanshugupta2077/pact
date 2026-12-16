@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.ComponentName
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.hardware.camera2.CameraManager
@@ -68,7 +69,7 @@ class PactAccessibilityService : AccessibilityService() {
         app.pact.hotspot.QsTile.restoreTimeout(this)
         overlay = BlockOverlay(this) { goHome() }
         media = (application as? PactApp)?.media ?: MediaSilencer(this)
-        sites = SiteBlocker(this)
+        sites = SiteBlocker(this) { leaveToHome() }
         pill = TimeLeftPill(this)
         getSystemService(CameraManager::class.java)?.registerAvailabilityCallback(cameraCallback, handler)
         seedScreen()
@@ -199,7 +200,13 @@ class PactAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (covering == null && app.modules.isOn(Module.WEBSITES)) sites.enforce(top, app.focus)
+        // The Websites list is closed all day; a group's sites only while the group is blocked.
+        val websites = app.modules.isOn(Module.WEBSITES)
+        if (covering == null && (websites || app.engine.limitsOn)) {
+            sites.enforce(top) { host ->
+                (if (websites) app.focus.blockedSiteFor(host) else null) ?: app.engine.blockedSite(host)
+            }
+        }
 
         val held = covering
         if (held != null) {
@@ -258,7 +265,7 @@ class PactAccessibilityService : AccessibilityService() {
         val risky = texts.any { text -> GUARDED_PAGES.any { text.contains(it, ignoreCase = true) } }
         if (!toggle && !(aboutPact && risky)) return false
         Log.i("Pact", "closed a Settings page that switches Pact off")
-        performGlobalAction(GLOBAL_ACTION_HOME)
+        leaveToHome()
         return true
     }
 
@@ -333,10 +340,23 @@ class PactAccessibilityService : AccessibilityService() {
         covering = null
         app?.engine?.setCovering(null)
         if (::overlay.isInitialized) overlay.hide()
-        performGlobalAction(GLOBAL_ACTION_HOME)
+        leaveToHome()
         if (app != null && ::media.isInitialized) {
             media.silence(app.engine.currentlyBlockedPackages(), false)
         }
+    }
+
+    /**
+     * Home, also when the system's own Home action is broken: its handler has been found
+     * cancelled on the phone, and then the action does nothing and answers false.
+     */
+    private fun leaveToHome() {
+        if (performGlobalAction(GLOBAL_ACTION_HOME)) return
+        runCatching {
+            startActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure { Log.w("Pact", "could not go home: ${it.message}") }
     }
 
     private fun clearCover(app: PactApp) {

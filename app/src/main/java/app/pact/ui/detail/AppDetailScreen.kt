@@ -439,7 +439,6 @@ fun AppDetailScreen(
             body = "Black and white is off while this app is open.",
             checked = state.keepInColor,
             onChange = vm::setKeepInColor,
-            enabled = unlocked,
             modifier = Modifier.padding(horizontal = 24.dp),
         )
 

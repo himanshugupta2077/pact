@@ -105,7 +105,7 @@ interface AppRuleDao {
 
 @Database(
     entities = [AppRule::class, AppGroup::class, AppGroupMember::class],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class PactDatabase : RoomDatabase() {
@@ -158,9 +158,15 @@ abstract class PactDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_groups ADD COLUMN sites TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun create(context: Context): PactDatabase {
             return Room.databaseBuilder(context, PactDatabase::class.java, "pact.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

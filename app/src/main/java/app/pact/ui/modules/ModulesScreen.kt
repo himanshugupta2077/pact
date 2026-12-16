@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,15 +22,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,16 +86,16 @@ class ModulesViewModel(private val app: PactApp) : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) { _state.value = ModuleStatuses.snapshot(app) }
     }
 
-    fun engageKill() {
+    fun engageKill(minutes: Int) {
         viewModelScope.launch(Dispatchers.IO) {
-            KillSwitch.engage(app)
+            KillSwitch.engage(app, minutes)
             _state.value = ModuleStatuses.snapshot(app)
         }
     }
 
     fun releaseKill() {
         viewModelScope.launch(Dispatchers.IO) {
-            KillSwitch.release(app)
+            KillSwitch.release(app, "turned back on")
             _state.value = ModuleStatuses.snapshot(app)
         }
     }
@@ -231,13 +239,14 @@ fun StatusLine(status: ModuleStatus) {
 }
 
 /**
- * Always on the home screen. One tap switches off everything payment apps object to and
- * keeps it off; the same card turns it all back on.
+ * Always on the home screen: switches off everything payment apps object to for a few
+ * minutes. Picking a time first shows what it lifts and what it is for.
  */
 @Composable
-private fun KillSwitchCard(kill: KillState, onEngage: () -> Unit, onRelease: () -> Unit) {
+private fun KillSwitchCard(kill: KillState, onEngage: (Int) -> Unit, onRelease: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val on = kill.on
+    var asking by remember { mutableStateOf<Int?>(null) }
     Column(
         modifier = Modifier
             .padding(horizontal = 16.dp)
@@ -247,32 +256,71 @@ private fun KillSwitchCard(kill: KillState, onEngage: () -> Unit, onRelease: () 
             .border(1.dp, if (on) Calm else Danger.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
             .padding(16.dp),
     ) {
-        Text(
-            if (on) "Everything payment apps object to is off" else "Payment app still complaining?",
-            style = MaterialTheme.typography.titleMedium,
-            color = scheme.onBackground,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            if (on) {
-                (kill.off.ifEmpty { listOf("Nothing was on") }).joinToString(", ") + " stay off until you turn them back on."
-            } else {
-                "Switches off every accessibility service (Pact too), Developer options, USB and wireless debugging and the VPN. They stay off until you turn them back on here."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(12.dp))
-        Button(
-            onClick = if (on) onRelease else onEngage,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (on) Calm else Danger,
-                contentColor = Color.White,
-            ),
-        ) {
-            Text(if (on) "Turn it all back on" else "Switch everything off", color = Color.White)
+        if (on) {
+            Text(
+                buildAnnotatedString {
+                    append("Off for a payment · back on in ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(killLeft(kill.leftMs)) }
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onBackground,
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = onRelease,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Calm, contentColor = Color.White),
+            ) {
+                Text("Turn it all back on", color = Color.White)
+            }
+        } else {
+            Text("Payment app still complaining?", style = MaterialTheme.typography.titleMedium, color = scheme.onBackground)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KillSwitch.CHOICES.forEach { minutes ->
+                    OutlinedButton(
+                        onClick = { asking = minutes },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Danger.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onBackground),
+                        // Three across: the default side padding cuts "Off 20 min" short.
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) {
+                        Text("Off ${killChoice(minutes)}", color = scheme.onBackground, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
         }
+    }
+    val minutes = asking
+    if (minutes != null && !on) {
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("Is this a payment?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (kill.promise.isNotEmpty()) {
+                        Text("You promised yourself:\n" + kill.promise.joinToString("\n"))
+                    }
+                    Text("This switch lifts all of that. It is for payments and things that can't wait, nothing else. Opening a blocked app ends it.")
+                    Text(killWeek(kill.weekTimes, kill.weekMinutes), color = scheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        asking = null
+                        onEngage(minutes)
+                    },
+                ) {
+                    Text("Yes, off for ${killChoice(minutes)}", color = Danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { asking = null }) { Text("Not now") }
+            },
+        )
     }
 }

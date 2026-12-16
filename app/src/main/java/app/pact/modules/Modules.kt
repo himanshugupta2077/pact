@@ -13,13 +13,16 @@ enum class Module(val id: String, val title: String, val blurb: String, val defa
     WEBSITES("websites", "Websites", "Closes blocked sites in browsers.", true),
     BLACK_AND_WHITE("black-and-white", "Black and white", "Keeps the screen grey, with color for calls, photos and chosen apps.", true),
     PAYMENT("payment", "Payment mode", "While a payment app is open, switches off what it objects to, then puts it all back.", true),
-    PROTECTION("protection", "Protection", "Keeps Pact's accessibility service on and stops Pact being uninstalled.", true),
+    PROTECTION("protection", "Protection", "Keeps Pact running, its pages in Settings closed, and limits, hours and sites locked to the Mac.", true),
     HELPER("helper", "Helper", "Pact's own shell-level helper, started over wireless debugging. Replaces Shizuku.", true),
     HOTSPOT("hotspot", "Hotspot", "Turns the Wi-Fi hotspot on when the Mac loses internet.", true),
     MAC_ALERTS("mac-alerts", "Instagram to Mac", "Sends Instagram notifications to the Mac, which alerts you for the people it watches, and clears them here.", true),
     CODE_TO_MAC("code-to-mac", "Codes to Mac", "Copies the one-time code in a new text message to the Mac's clipboard.", true),
     OUTBOX("outbox", "Outbox", "Messages an AI drafted for you on the Mac: review, edit and send them from here.", true),
     ;
+
+    /** Switched only from the Mac: turning one of these off on the phone would lift the blocks. */
+    val locked: Boolean get() = this == LIMITS || this == WEBSITES || this == PROTECTION
 
     companion object {
         fun byId(id: String): Module? = entries.firstOrNull { it.id == id }
@@ -55,13 +58,13 @@ class Modules(
 
     fun isOn(module: Module): Boolean = _state.value[module] ?: defaultOn(module)
 
-    /** From the phone this follows the USB edit lock; the Mac passes [bypassLock]. */
+    /** From the phone a [Module.locked] one follows the USB edit lock; the Mac passes [bypassLock]. */
     @Synchronized
     fun set(module: Module, on: Boolean, bypassLock: Boolean = false): Boolean {
-        if (!bypassLock && !lock.isUnlocked()) return false
+        if (module.locked && !bypassLock && !lock.isUnlocked()) return false
         if (module == Module.BLACK_AND_WHITE) {
             if (focus.grayscale.value != on) app.pact.enforce.ColourLog.add(context, if (on) "module-on" else "module-off", 0)
-            focus.setGrayscale(on, bypassLock = true)
+            focus.setGrayscale(on)
         } else {
             prefs.edit().putBoolean(module.id, on).apply()
         }

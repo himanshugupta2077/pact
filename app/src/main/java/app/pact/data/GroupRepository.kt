@@ -17,9 +17,12 @@ class GroupRepository(private val dao: AppGroupDao, private val lock: EditLock) 
         windowMode: WindowMode = WindowMode.NONE,
         windowStartMinutes: Int = 0,
         windowEndMinutes: Int = 0,
+        sites: String? = null,
     ): String? {
         if (!lock.isUnlocked()) return null
         val groupId = id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        // Null keeps the sites the group already has.
+        val hosts = sites?.let { sitesOf(it).sorted().joinToString(",") } ?: dao.get(groupId)?.group?.sites.orEmpty()
         val group = AppGroup(
             id = groupId,
             name = name.trim(),
@@ -27,6 +30,7 @@ class GroupRepository(private val dao: AppGroupDao, private val lock: EditLock) 
             windowMode = windowMode.name,
             windowStartMinutes = windowStartMinutes.coerceIn(0, 24 * 60 - 1),
             windowEndMinutes = windowEndMinutes.coerceIn(0, 24 * 60 - 1),
+            sites = hosts,
             updatedAt = System.currentTimeMillis(),
         )
         val members = packages

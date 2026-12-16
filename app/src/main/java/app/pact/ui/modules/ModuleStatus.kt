@@ -3,10 +3,13 @@ package app.pact.ui.modules
 import android.content.Context
 import android.provider.Settings
 import app.pact.BuildConfig
+import app.pact.data.GroupRule
+import app.pact.ui.common.windowRuleLabel
 import app.pact.PactApp
 import app.pact.macalert.CodeToMac
 import app.pact.macalert.MacAlert
 import app.pact.enforce.BankMode
+import app.pact.enforce.KillLog
 import app.pact.enforce.KillSwitch
 import app.pact.enforce.PactAdmin
 import app.pact.helper.Helper
@@ -27,7 +30,40 @@ data class ModulesSnapshot(
     val kill: KillState = KillState(),
 )
 
-data class KillState(val on: Boolean = false, val off: List<String> = emptyList())
+/** The payment switch: [leftMs] until everything comes back on; this week's uses for the warning. */
+data class KillState(
+    val on: Boolean = false,
+    val leftMs: Long = 0L,
+    val weekTimes: Int = 0,
+    val weekMinutes: Int = 0,
+    val promise: List<String> = emptyList(),
+)
+
+/** "5 min", "1 hour". */
+fun killChoice(minutes: Int): String = if (minutes % 60 == 0) "${minutes / 60} hour" else "$minutes min"
+
+/** "12 min", "40 sec". */
+fun killLeft(ms: Long): String = if (ms >= 60_000L) "${(ms + 59_999L) / 60_000L} min" else "${ms / 1000L} sec"
+
+fun killWeek(times: Int, minutes: Int): String = when (times) {
+    0 -> "Not used yet this week."
+    1 -> "Used once this week, $minutes min off."
+    else -> "Used $times times this week, $minutes min off."
+}
+
+/** The limits in force, one line per rule with the groups that share it: "Social, Games · allowed only 11:00 AM – 8:00 PM". */
+fun killPromise(groups: List<GroupRule>): List<String> {
+    val byRule = LinkedHashMap<String, MutableList<String>>()
+    for (g in groups.sortedBy { it.name.lowercase() }) {
+        val parts = listOfNotNull(
+            windowRuleLabel(g.window, g.windowStartMinutes, g.windowEndMinutes)?.replaceFirstChar { it.lowercase() },
+            if (g.hasLimit) "${g.dailyLimitMinutes} min a day" else null,
+        )
+        if (parts.isEmpty()) continue
+        byRule.getOrPut(parts.joinToString(", ")) { ArrayList() }.add(g.name)
+    }
+    return byRule.map { (rule, names) -> "${names.joinToString(", ")} · $rule" }
+}
 
 object ModuleStatuses {
     fun snapshot(app: PactApp): ModulesSnapshot {
@@ -38,7 +74,9 @@ object ModuleStatuses {
             if (!app.modules.isOn(m)) ModuleStatus(Tone.OFF, "Off", offNote(m)) else runCatching { on(app, m, screenMs) }
                 .getOrElse { ModuleStatus(Tone.WATCH, "On", it.message.orEmpty()) }
         }
-        val kill = KillState(KillSwitch.isOn(app), KillSwitch.switchedOff(app))
+        val (times, minutes) = KillLog.thisWeek(app)
+        val promise = if (app.modules.isOn(Module.LIMITS)) killPromise(app.engine.groups()) else emptyList()
+        val kill = KillState(KillSwitch.isOn(app), KillSwitch.remainingMs(app), times, minutes, promise)
         return ModulesSnapshot(screenMs, status, kill)
     }
 
