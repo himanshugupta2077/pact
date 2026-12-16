@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -52,8 +54,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -156,13 +161,15 @@ private fun OutboxList(vm: OutboxViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
             )
-            if (!vm.enabled) {
+            // Trouble shows up here, above the list, so a long list can't push it off the screen.
+            val problems = listOfNotNull(
+                "Off. Switch it on from the Mac: pact-unlock module outbox on".takeIf { !vm.enabled },
+                vm.problem,
+                state?.stats?.takeIf { it.watcherDown() }?.watcherLine(),
+            )
+            if (problems.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                ProblemLine("Off. Switch it on from the Mac: pact-unlock module outbox on")
-            }
-            vm.problem?.let {
-                Spacer(Modifier.height(16.dp))
-                ProblemLine(it)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { problems.forEach { ProblemLine(it) } }
             }
             Spacer(Modifier.height(20.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -188,7 +195,10 @@ private fun OutboxList(vm: OutboxViewModel, onBack: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (picked != null) {
                         Chip("All", on = false, icon = { Icon(Icons.Outlined.Close, null, Modifier.size(14.dp)) }) { vm.pick(null) }
-                        if (picked.kind != Tag.Kind.CATEGORY) TagChip(picked, vm.tag) { vm.pick(picked) }
+                        // A picked category with nothing left in this tab still shows, so the filter is never hidden.
+                        if (categories.none { Tag(Tag.Kind.CATEGORY, it.first).id == picked.id }) {
+                            TagChip(picked, vm.tag) { vm.pick(picked) }
+                        }
                     }
                     categories.forEach { (name, count) ->
                         val tag = Tag(Tag.Kind.CATEGORY, name)
@@ -200,7 +210,7 @@ private fun OutboxList(vm: OutboxViewModel, onBack: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         when {
             state == null && vm.problem == null && vm.enabled -> Unit
-            groups.isEmpty() && state != null -> EmptyState(vm.tab)
+            groups.isEmpty() && state != null -> EmptyState(vm.tab, vm.tag)
             groups.isNotEmpty() -> Column(
                 Modifier
                     .padding(horizontal = 16.dp)
@@ -219,7 +229,7 @@ private fun OutboxList(vm: OutboxViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun EmptyState(tab: OutboxTab) {
+private fun EmptyState(tab: OutboxTab, tag: Tag?) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().padding(vertical = 40.dp),
@@ -228,13 +238,16 @@ private fun EmptyState(tab: OutboxTab) {
         Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
         Spacer(Modifier.height(8.dp))
         Text(
-            when (tab) {
-                OutboxTab.REVIEW -> "Nothing to review"
-                OutboxTab.SENT -> "Nothing sent yet"
-                OutboxTab.DROPPED -> "Nothing dropped"
+            when {
+                tag != null -> "Nothing tagged ${tag.value} here"
+                tab == OutboxTab.REVIEW -> "Nothing to review"
+                tab == OutboxTab.SENT -> "Nothing sent yet"
+                else -> "Nothing dropped"
             },
             style = MaterialTheme.typography.titleMedium,
             color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp),
         )
     }
 }
@@ -249,23 +262,30 @@ private fun PersonRow(group: PersonGroup, tab: OutboxTab, picked: Tag?, onPick: 
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                group.name,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (group.drafts.size > 1) CountBadge(group.drafts.size)
-            if (group.edited) EditedMark()
-            if (group.stale) {
-                Icon(Icons.Outlined.Feedback, contentDescription = "May not be needed", tint = Rust, modifier = Modifier.size(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // The name gets every bit of room the marks and the time leave; the time sits at the right edge.
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    group.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (group.drafts.size > 1) CountBadge(group.drafts.size)
+                if (group.edited) EditedMark()
+                if (group.stale) {
+                    Icon(Icons.Outlined.Feedback, contentDescription = "May not be needed", tint = Rust, modifier = Modifier.size(18.dp))
+                }
             }
-            Spacer(Modifier.weight(1f))
-            Text(ago(group.latest(tab)), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Text(ago(group.latest(tab)), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
         }
         Spacer(Modifier.height(2.dp))
         Text(
@@ -304,39 +324,44 @@ private fun CountBadge(n: Int) {
     )
 }
 
+/** Amber for small text and icons: the bright one washes out on the light theme's paper. */
+@Composable
+internal fun amberInk(): Color = if (isSystemInDarkTheme()) Amber else Color(0xFF8A5F0C)
+
 /** Amber, with a pencil and a word, so it reads on a grey screen too. */
 @Composable
 internal fun EditedMark() {
+    val ink = amberInk()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.Edit, contentDescription = null, tint = Amber, modifier = Modifier.size(14.dp))
+        Icon(Icons.Outlined.Edit, contentDescription = null, tint = ink, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(2.dp))
-        Text("edited", style = MaterialTheme.typography.labelSmall, color = Amber)
+        Text("edited", style = MaterialTheme.typography.labelSmall, color = ink)
     }
 }
 
 @Composable
 private fun Footer(stats: OutboxStats) {
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
-        if (stats.watcherDown()) {
-            Row(verticalAlignment = Alignment.Top) {
-                Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = Danger, modifier = Modifier.size(16.dp).padding(top = 2.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stats.watcherLine(), style = MaterialTheme.typography.bodyMedium, color = Danger)
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-        Text(stats.line(), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-    }
+    Text(
+        stats.line(),
+        style = MaterialTheme.typography.bodyMedium,
+        color = scheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+    )
 }
 
 /** A connection or setup problem: an icon and a plain line. */
 @Composable
-internal fun ProblemLine(text: String) {
+internal fun ProblemLine(text: String) = IconLine(Icons.Outlined.WarningAmber, text, Danger)
+
+/** A small icon beside the first line of a note. The same everywhere: problems, warnings, the AI's answer. */
+@Composable
+internal fun IconLine(icon: ImageVector, text: String, tint: Color, selectable: Boolean = false) {
     Row(verticalAlignment = Alignment.Top) {
-        Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = Danger, modifier = Modifier.size(18.dp).padding(top = 1.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(top = 2.dp).size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+        val body = @Composable { Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground) }
+        if (selectable) SelectionContainer { body() } else body()
     }
 }
 
@@ -400,12 +425,19 @@ private fun NoticeBar(vm: OutboxViewModel, text: String) {
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(scheme.surfaceVariant)
-            .padding(horizontal = 24.dp, vertical = 4.dp)
-            .heightIn(min = 48.dp),
+            .heightIn(min = 48.dp)
+            .padding(start = 16.dp, end = if (vm.undoDrop != null) 4.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = scheme.onBackground, modifier = Modifier.weight(1f))
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onBackground,
+            modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+        )
         vm.undoDrop?.let { d ->
             TextButton(onClick = { vm.restore(d) }, enabled = !vm.busy) { Text("Undo", color = Rust) }
         }

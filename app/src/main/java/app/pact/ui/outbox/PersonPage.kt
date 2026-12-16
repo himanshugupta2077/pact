@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -88,7 +89,7 @@ internal fun PersonPage(vm: OutboxViewModel, group: PersonGroup) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopBack(vm::back)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.padding(horizontal = 8.dp)) {
+            Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SelectionContainer {
                     Text("To ${group.name}", style = MaterialTheme.typography.headlineMedium, color = scheme.onBackground)
                 }
@@ -102,7 +103,7 @@ internal fun PersonPage(vm: OutboxViewModel, group: PersonGroup) {
             }
             val lines = chatDraft?.let { vm.recent[it.id] }
             if (!lines.isNullOrEmpty()) RecentChat(lines, group.name)
-            group.drafts.forEach { DraftCard(vm, it, group) }
+            group.drafts.forEach { DraftCard(vm, it) }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -127,7 +128,7 @@ private fun SmallHeading(text: String, color: Color = MaterialTheme.colorScheme.
 
 @Composable
 private fun Block(title: String, text: String, dim: Boolean = false) {
-    Column(Modifier.alpha(if (dim) 0.6f else 1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.alpha(if (dim) 0.6f else 1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SmallHeading(title)
         SelectionContainer {
             Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
@@ -140,19 +141,24 @@ private fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** A small text link. No taller than its line, so the row it sits in keeps its height; the touch area is still full size. */
 @Composable
-private fun IconLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, tint: Color, selectable: Boolean = false) {
-    Row(verticalAlignment = Alignment.Top) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp).padding(top = 1.dp))
-        Spacer(Modifier.width(8.dp))
-        val body = @Composable { Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground) }
-        if (selectable) SelectionContainer { body() } else body()
-    }
+private fun LinkText(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (enabled) Rust else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+        maxLines = 1,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DraftCard(vm: OutboxViewModel, d: Draft, group: PersonGroup) {
+private fun DraftCard(vm: OutboxViewModel, d: Draft) {
     val scheme = MaterialTheme.colorScheme
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -193,7 +199,7 @@ private fun DraftCard(vm: OutboxViewModel, d: Draft, group: PersonGroup) {
             d.pending -> {
                 Editor(vm, d)
                 TellAI(vm, d)
-                Actions(vm, d, group)
+                Actions(vm, d)
             }
             d.status == "sent" -> {
                 val final = d.final?.takeIf { it.isNotBlank() }
@@ -225,24 +231,24 @@ private fun Editor(vm: OutboxViewModel, d: Draft) {
     val changed = !sameText(text, d.draft)
     val working = vm.working == d.id
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The same height changed or not, so the editor doesn't jump at the first keystroke.
+        Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             if (changed) {
-                Icon(Icons.Outlined.Edit, contentDescription = null, tint = Amber, modifier = Modifier.size(16.dp))
+                val ink = amberInk()
+                Icon(Icons.Outlined.Edit, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                SmallHeading("Your version", Amber)
+                SmallHeading("Your version", ink)
             } else {
                 SmallHeading("AI draft")
             }
             Spacer(Modifier.weight(1f))
-            if (changed) {
-                TextButton(onClick = { vm.edit(d, d.draft) }, enabled = !working) { Text("Back to AI draft", color = Rust) }
-            }
+            if (changed) LinkText("Back to AI draft", enabled = !working) { vm.edit(d, d.draft) }
         }
         OutlinedTextField(
             value = text,
             onValueChange = { vm.edit(d, it) },
             enabled = !working,
-            minLines = 6,
+            minLines = 3,
             textStyle = MaterialTheme.typography.bodyLarge,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             shape = RoundedCornerShape(14.dp),
@@ -261,20 +267,22 @@ private fun Editor(vm: OutboxViewModel, d: Draft) {
             },
             modifier = Modifier.fillMaxWidth().alpha(if (working) 0.5f else 1f),
         )
-        if (d.channel == "slack" && !d.canSend) {
-            Hint("No single Slack recipient on file, so this can't be sent from here. Copy it, send it yourself, then Mark sent.")
-        }
         d.error?.takeIf { it.isNotBlank() }?.let { IconLine(Icons.Outlined.ErrorOutline, it, Danger) }
     }
 }
 
-/** Tell the AI what to change. It redoes the draft on the Mac; nothing is sent. */
+/**
+ * Everything that asks the AI on the Mac: say what to change and Redo, or ask if the draft is still needed.
+ * Neither sends anything.
+ */
 @Composable
 private fun TellAI(vm: OutboxViewModel, d: Draft) {
     val scheme = MaterialTheme.colorScheme
     val working = vm.working == d.id
     val ask = vm.asks[d.id].orEmpty()
-    val canRedo = ask.isNotBlank() && vm.working == null && !vm.busy
+    val free = vm.working == null && !vm.busy && d.status != "sending"
+    val canRedo = ask.isNotBlank() && free
+    val shape = RoundedCornerShape(14.dp)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = ask,
@@ -285,39 +293,53 @@ private fun TellAI(vm: OutboxViewModel, d: Draft) {
             textStyle = MaterialTheme.typography.bodyLarge,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { if (canRedo) vm.redo(d) }),
-            shape = RoundedCornerShape(14.dp),
+            shape = shape,
             colors = pactFieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (working) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Rust)
-                Spacer(Modifier.width(10.dp))
-                Hint("Working… checking can take a minute")
-            } else {
-                OutlinedButton(
-                    onClick = { vm.redo(d) },
-                    enabled = canRedo,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                ) { Text("Redo", color = if (canRedo) scheme.onBackground else scheme.onSurfaceVariant) }
-            }
-        }
         val keep = vm.remember[d.id] == true
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .toggleable(value = keep, enabled = !working, role = Role.Checkbox) { vm.remember[d.id] = it },
-            verticalAlignment = Alignment.CenterVertically,
+                .clip(RoundedCornerShape(8.dp))
+                .toggleable(value = keep, enabled = !working, role = Role.Checkbox) { vm.remember[d.id] = it }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Checkbox(checked = keep, onCheckedChange = null, enabled = !working, colors = CheckboxDefaults.colors(checkedColor = Rust))
+            // Level with the first line, not floating beside the hint.
+            Checkbox(
+                checked = keep,
+                onCheckedChange = null,
+                enabled = !working,
+                colors = CheckboxDefaults.colors(checkedColor = Rust),
+                modifier = Modifier.padding(top = 3.dp),
+            )
             Spacer(Modifier.width(10.dp))
             Column {
                 Text("Remember for later drafts", style = MaterialTheme.typography.bodyLarge, color = scheme.onBackground)
                 Hint("Tick when it's how you always want it, not a one-off. Later drafts follow it.")
             }
         }
+        // One row, the same height while the AI works, so nothing below it moves.
+        Row(
+            Modifier.heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (working) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Rust)
+                Spacer(Modifier.width(2.dp))
+                Hint("Working… checking can take a minute")
+            } else {
+                OutlinedButton(onClick = { vm.redo(d) }, enabled = canRedo, modifier = Modifier.heightIn(min = 48.dp), shape = shape) {
+                    Text("Redo", color = if (canRedo) scheme.onBackground else scheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = { vm.check(d) }, enabled = free, modifier = Modifier.heightIn(min = 48.dp), shape = shape) {
+                    Text("Still needed?", color = if (free) scheme.onBackground else scheme.onSurfaceVariant)
+                }
+            }
+        }
+        Hint("Still needed? checks for anything newer and changes nothing.")
         val live = vm.state?.live
         val problem = vm.startProblems[d.id] ?: live?.problems?.get(d.id)?.takeIf { !working }
         problem?.takeIf { it.isNotBlank() }?.let { IconLine(Icons.Outlined.ErrorOutline, it, Danger, selectable = true) }
@@ -342,52 +364,53 @@ private fun TellAI(vm: OutboxViewModel, d: Draft) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { vm.undo(d) }, enabled = !vm.busy && !working) { Text("Undo", color = Rust) }
+                Spacer(Modifier.width(8.dp))
+                LinkText("Undo", enabled = !vm.busy && !working) { vm.undo(d) }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** What happens to the draft: it goes out (Send, or Copy and Mark sent) on the left, Drop on the right. */
 @Composable
-private fun Actions(vm: OutboxViewModel, d: Draft, group: PersonGroup) {
+private fun Actions(vm: OutboxViewModel, d: Draft) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val enabled = !vm.busy && d.status != "sending" && vm.working != d.id
     val shape = RoundedCornerShape(14.dp)
     val tall = Modifier.heightIn(min = 48.dp)
+    val filled = ButtonDefaults.buttonColors(containerColor = Rust, contentColor = Color.White)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (d.canSend) {
                 Button(
                     onClick = { confirmSend(context, d, onRefused = vm::show) { vm.send(d) } },
                     enabled = enabled,
                     modifier = tall,
                     shape = shape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Rust, contentColor = Color.White),
-                ) { Text(if (d.status == "sending") "Sending" else "Send", color = Color.White) }
+                    colors = filled,
+                ) { Text(if (d.status == "sending") "Sending" else "Send", maxLines = 1) }
             } else {
-                Button(
-                    onClick = { vm.copy(d) },
-                    enabled = enabled,
-                    modifier = tall,
-                    shape = shape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Rust, contentColor = Color.White),
-                ) { Text("Copy", color = Color.White) }
+                Button(onClick = { vm.copy(d) }, enabled = enabled, modifier = tall, shape = shape, colors = filled) {
+                    Text("Copy", maxLines = 1)
+                }
                 OutlinedButton(onClick = { vm.markSent(d) }, enabled = enabled, modifier = tall, shape = shape) {
-                    Text("Mark sent", color = scheme.onBackground)
+                    Text("Mark sent", color = if (enabled) scheme.onBackground else scheme.onSurfaceVariant, maxLines = 1)
                 }
             }
-            OutlinedButton(onClick = { vm.check(d) }, enabled = enabled && vm.working == null, modifier = tall, shape = shape) {
-                Text("Still needed?", color = scheme.onBackground)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { vm.dismiss(d) }, enabled = enabled, modifier = tall) {
+                Text("Drop", color = scheme.onSurfaceVariant, maxLines = 1)
             }
-            TextButton(onClick = { vm.dismiss(d) }, enabled = enabled, modifier = tall) { Text("Drop", color = scheme.onSurfaceVariant) }
         }
         Hint(
-            if (d.canSend) "Send posts exactly this text to ${group.name} in Slack, as you, after your fingerprint or PIN."
-            else "Copy, send it yourself, then Mark sent to keep this text as what you sent.",
+            when {
+                d.canSend -> "Send posts exactly this text to ${d.who} in Slack, as you, after your fingerprint or PIN."
+                d.channel == "slack" ->
+                    "No single Slack recipient on file, so this can't be sent from here. Copy it, send it yourself, then Mark sent."
+                else -> "Copy, send it yourself, then Mark sent to keep this text as what you sent."
+            } + " Drop takes it off the list.",
         )
-        Hint("Still needed? checks for anything newer and changes nothing. Drop takes it off the list.")
     }
 }
 
@@ -462,9 +485,7 @@ private fun Bubble(line: ChatLine) {
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
-        if (long) {
-            TextButton(onClick = { open = !open }) { Text(if (open) "Show less" else "Show all", color = Rust) }
-        }
+        if (long) LinkText(if (open) "Show less" else "Show all", Modifier.padding(top = 4.dp, start = 6.dp, end = 6.dp)) { open = !open }
     }
 }
 
