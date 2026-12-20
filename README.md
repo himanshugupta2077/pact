@@ -152,6 +152,10 @@ On the VPS:
 
 YouTube in a browser and the YouTube or JioHotstar apps use the same category name, so a later phone or laptop collector adds to the same total. Chrome and Safari count from the window title until their ActivityWatch browser extensions are installed.
 
+## Mac widget
+
+The **Pact Mac** home-screen widget shows the Mac's battery (level, charging or time left, health and cycles), internet (network and whether it is online), memory (coloured by macOS memory pressure), CPU and temperature, and free disk. The Mac menu bar app sends it to the VPS when something changes and every 5 minutes otherwise; the receiver serves it at `GET /mac` with the phone's token. The phone fetches it every 5 minutes, at unlock and on a tap. A reading over 12 minutes old, or sent as the Mac went to sleep, is drawn grey with "last heard" and the time, so an old battery level never reads as now. Battery colours apply only on battery; plugged in and held is calm.
+
 ## Every device on the phone
 
 The screen-time page opens with **All devices**: today's total across the Mac, phone and tablet, split into Work, Personal and Time-pass the way the Mac menu bar sorts them, with the biggest sub-buckets under each (Business, People, Games…) and each device's time. The **Pact screen time** home-screen widget shows the same day: the total on top, then each device, then Work, Personal and Time-pass. Tap a class to open its sub-buckets with today's time; tap it again to close. The rows under the total scroll when they do not all fit. A tap on the total opens the screen-time page. It is black and white on purpose, because the home screen is.

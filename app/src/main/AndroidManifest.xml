@@ -177,6 +177,19 @@
                 android:resource="@xml/widget_claude_info" />
         </receiver>
 
+        <!-- Home-screen widget: the Mac's battery, internet, memory, CPU and disk. A tap fetches the latest. -->
+        <receiver
+            android:name=".widget.MacWidget"
+            android:exported="false"
+            android:label="Pact Mac">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_mac_info" />
+        </receiver>
+
         <receiver
             android:name=".enforce.StartReceiver"
             android:exported="false">

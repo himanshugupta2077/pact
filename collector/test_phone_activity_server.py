@@ -166,6 +166,16 @@ class SummaryTests(unittest.TestCase):
             path.write_text(json.dumps(sent), encoding="utf-8")
             self.assertEqual(server.claude_usage(path), sent)
 
+    def test_mac_status_is_what_the_mac_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mac-status.json"
+            self.assertEqual(server.mac_status(path), {"schema": 1})
+            path.write_text("not json", encoding="utf-8")
+            self.assertEqual(server.mac_status(path), {"schema": 1})
+            sent = {"schema": 1, "published_at": "2026-12-20T10:00:00Z", "battery": {"percent": 44}}
+            path.write_text(json.dumps(sent), encoding="utf-8")
+            self.assertEqual(server.mac_status(path), sent)
+
 
 if __name__ == "__main__":
     unittest.main()

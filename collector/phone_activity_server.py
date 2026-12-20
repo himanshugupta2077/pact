@@ -12,6 +12,9 @@ root, written by the Mac). Pact shows it on the phone and in its widget.
 GET /claude returns the Claude Code usage of both accounts (claude-usage.json
 beside the rules, written by the Mac's Claude tile) for Pact's Claude widget.
 
+GET /mac returns the Mac's battery, network, memory and the like (mac-status.json
+beside the rules, written by the Mac menu bar app) for Pact's Mac widget.
+
   python3 collector/phone_activity_server.py
 """
 
@@ -38,6 +41,9 @@ RULES_PATH = Path(
 )
 CLAUDE_PATH = Path(
     os.environ.get("PACT_CLAUDE_USAGE", str(ROOT.parent / "claude-usage.json"))
+)
+MAC_PATH = Path(
+    os.environ.get("PACT_MAC_STATUS", str(ROOT.parent / "mac-status.json"))
 )
 MAX_BYTES = 2_000_000
 DEVICE_RE = re.compile(r"^[A-Za-z0-9._:-]{8,80}$")
@@ -243,6 +249,14 @@ def claude_usage(path: Path | None = None) -> dict:
     data = load_rules(path or CLAUDE_PATH)
     if not isinstance(data.get("accounts"), list):
         return {"schema": 1, "accounts": []}
+    return data
+
+
+def mac_status(path: Path | None = None) -> dict:
+    """What the Mac last published, or an empty status before its first send."""
+    data = load_rules(path or MAC_PATH)
+    if not isinstance(data.get("published_at"), str):
+        return {"schema": 1}
     return data
 
 
@@ -486,14 +500,15 @@ def make_handler(token: str):
             if parts.path == "/health":
                 self._send(200, b"ok\n")
                 return
-            if parts.path not in ("/summary", "/claude"):
+            if parts.path not in ("/summary", "/claude", "/mac"):
                 self._send(404, b"not found\n")
                 return
             if not authorized(token, self.headers.get("Authorization") or ""):
                 self._send(401, b"unauthorized\n")
                 return
-            if parts.path == "/claude":
-                body = json.dumps(claude_usage(), ensure_ascii=False).encode("utf-8")
+            if parts.path in ("/claude", "/mac"):
+                data = claude_usage() if parts.path == "/claude" else mac_status()
+                body = json.dumps(data, ensure_ascii=False).encode("utf-8")
                 self._send(200, body, "application/json")
                 return
             day = (parse_qs(parts.query).get("day") or [""])[0]

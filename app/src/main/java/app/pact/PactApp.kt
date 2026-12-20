@@ -33,9 +33,11 @@ import app.pact.modules.Module
 import app.pact.modules.Modules
 import app.pact.ship.AllDevices
 import app.pact.ship.ClaudeUsage
+import app.pact.ship.MacStatus
 import app.pact.ship.PhoneShip
 import app.pact.util.hasUsageAccess
 import app.pact.widget.ClaudeWidget
+import app.pact.widget.MacWidget
 import app.pact.widget.ScreenWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +121,10 @@ open class PactApp : Application() {
                         runCatching {
                             ClaudeWidget.updateAll(this@PactApp)
                             ClaudeWidget.refreshIfStale(this@PactApp)
+                        }
+                        runCatching {
+                            MacWidget.updateAll(this@PactApp)
+                            MacWidget.refreshIfStale(this@PactApp)
                         }
                     }
                 }
@@ -205,6 +211,7 @@ open class PactApp : Application() {
                 }
                 // Claude usage comes from the Mac, so it does not wait on the screen-time module.
                 if (ClaudeWidget.isPlaced(this@PactApp)) runCatching { ClaudeUsage.refresh(this@PactApp) }
+                if (MacWidget.isPlaced(this@PactApp)) runCatching { MacStatus.refresh(this@PactApp) }
                 if (modules.isOn(Module.MAC_ALERTS)) app.pact.macalert.MacAlert.flush(this@PactApp)
                 delay(5 * 60 * 1000L)
             }
