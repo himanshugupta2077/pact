@@ -64,6 +64,7 @@ object MacStatus {
     fun refresh(context: Context): Boolean {
         val fresh = fetch(context)
         MacWidget.updateAll(context)
+        app.pact.widget.PactWidget.updateAll(context)
         return fresh
     }
 
@@ -91,12 +92,20 @@ object MacStatus {
             conn.disconnect()
         }
         val report = runCatching { parse(text, 0L) }.getOrNull() ?: return false
+        store(context, text)
+        Log.i(TAG, "mac ok: published ${report.publishedAtMs}")
+        return true
+    }
+
+    /** Keeps a document that came another way (the remote's answer straight from the Mac), unless it is older than the one kept. */
+    fun store(context: Context, text: String) {
+        val incoming = runCatching { parse(text, 0L) }.getOrNull()?.publishedAtMs ?: return
+        val kept = cached(context)?.publishedAtMs
+        if (kept != null && kept > incoming) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_JSON, text)
             .putLong(KEY_AT, System.currentTimeMillis())
             .apply()
-        Log.i(TAG, "mac ok: published ${report.publishedAtMs}")
-        return true
     }
 
     fun cached(context: Context): MacReport? {

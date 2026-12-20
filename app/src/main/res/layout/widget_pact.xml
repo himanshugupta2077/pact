@@ -1,0 +1,409 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Pact widget: the Mac's header and stats, what it plays with its volume, and today's
+     screen time. PactWidget hides the parts a size has no room for: at its smallest it is just
+     the remote. Every button is a real view, so a tap always lands where it is drawn. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pact_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="10dp">
+
+    <!-- The Mac: name on the left; internet and battery on the right, or when it was last heard. -->
+    <LinearLayout
+        android:id="@+id/pact_header"
+        android:layout_width="match_parent"
+        android:layout_height="22dp"
+        android:layout_marginEnd="4dp"
+        android:background="@drawable/widget_tap"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/pact_wifi"
+            android:layout_width="15dp"
+            android:layout_height="15dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_ic_wifi" />
+
+        <!-- Status dot and network name; shortens first, so the battery always shows. -->
+        <TextView
+            android:id="@+id/pact_net"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#99F4EFE6"
+            android:textSize="12sp" />
+
+        <ImageView
+            android:id="@+id/pact_battery_icon"
+            android:layout_width="24dp"
+            android:layout_height="12dp"
+            android:layout_marginStart="10dp"
+            android:importantForAccessibility="no"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/pact_battery"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="1"
+            android:textColor="#FFF4EFE6"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- CPU on the left, memory in the middle, disk on the right. -->
+    <LinearLayout
+        android:id="@+id/pact_stats"
+        android:layout_width="match_parent"
+        android:layout_height="18dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/pact_cpu"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFeatureSettings="tnum"
+            android:gravity="start"
+            android:maxLines="1"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/pact_memory"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFeatureSettings="tnum"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/pact_disk"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFeatureSettings="tnum"
+            android:gravity="end"
+            android:maxLines="1"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/pact_gap_top"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:minHeight="6dp" />
+
+    <!-- What the Mac plays: cover, title and artist (a tap asks the Mac again), then the buttons. -->
+    <LinearLayout
+        android:id="@+id/pact_media"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/pact_track"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_tap"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/pact_cover"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:importantForAccessibility="no"
+                android:scaleType="fitCenter" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/pact_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:textColor="#FFF4EFE6"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/pact_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#99F4EFE6"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/pact_prev"
+            android:layout_width="38dp"
+            android:layout_height="44dp"
+            android:background="@drawable/widget_tap"
+            android:contentDescription="Previous">
+
+            <ImageView
+                android:id="@+id/pact_prev_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_ic_prev" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/pact_play"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/widget_tap"
+            android:contentDescription="Play or pause">
+
+            <ImageView
+                android:id="@+id/pact_play_circle"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_circle" />
+
+            <ImageView
+                android:id="@+id/pact_play_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_ic_play" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/pact_next"
+            android:layout_width="38dp"
+            android:layout_height="44dp"
+            android:background="@drawable/widget_tap"
+            android:contentDescription="Next">
+
+            <ImageView
+                android:id="@+id/pact_next_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_ic_next" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- The Mac's volume: the speaker and the level mute it, minus and plus step it like the Mac's keys. -->
+    <LinearLayout
+        android:id="@+id/pact_volume"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/pact_mute"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_tap"
+            android:contentDescription="Mute"
+            android:gravity="center_vertical"
+            android:minWidth="76dp"
+            android:orientation="horizontal"
+            android:paddingStart="2dp"
+            android:paddingEnd="6dp">
+
+            <ImageView
+                android:id="@+id/pact_speaker"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_ic_volume" />
+
+            <TextView
+                android:id="@+id/pact_level"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:textColor="#FFF4EFE6"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/pact_down"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/widget_tap"
+            android:contentDescription="Volume down">
+
+            <ImageView
+                android:id="@+id/pact_down_icon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_ic_minus" />
+        </FrameLayout>
+
+        <ProgressBar
+            android:id="@+id/pact_bar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="0dp"
+            android:layout_height="6dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:max="1000"
+            android:progressDrawable="@drawable/widget_bar" />
+
+        <FrameLayout
+            android:id="@+id/pact_up"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/widget_tap"
+            android:contentDescription="Volume up">
+
+            <ImageView
+                android:id="@+id/pact_up_icon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_ic_plus" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/pact_gap_bottom"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:minHeight="8dp" />
+
+    <!-- Today's screen time across devices; a tap opens the screen-time page. -->
+    <LinearLayout
+        android:id="@+id/pact_screen"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="4dp"
+        android:background="@drawable/widget_tap"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="bottom"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/pact_total"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="serif"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="#FFF4EFE6"
+                android:textSize="22sp" />
+
+            <TextView
+                android:id="@+id/pact_devices"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:gravity="end"
+                android:maxLines="1"
+                android:paddingBottom="2dp"
+                android:textColor="#99F4EFE6"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/pact_split"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="5dp"
+            android:layout_marginTop="6dp"
+            android:max="1000"
+            android:progressDrawable="@drawable/widget_split" />
+
+        <!-- One column per class: its square and name, its time under. -->
+        <LinearLayout
+            android:id="@+id/pact_classes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/pact_class_0"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:lineSpacingExtra="1dp"
+                android:maxLines="2"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/pact_class_1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:lineSpacingExtra="1dp"
+                android:maxLines="2"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/pact_class_2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:lineSpacingExtra="1dp"
+                android:maxLines="2"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

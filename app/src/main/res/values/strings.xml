@@ -4,6 +4,7 @@
     <string name="accessibility_service_description">Pact uses accessibility to see which app is on screen, including pop-up and picture-in-picture windows. When a limited app has used its time for today, Pact covers it and stops its playback. Pact does not read passwords or the contents of other apps.</string>
     <string name="notification_listener_description">Pact uses notification access to pause background playback (YouTube, Spotify, and similar) when an app is over its limit. It does not read message text.</string>
     <string name="widget_description">Screen time today: the total, each device, and each category. Tap a category for what is inside it.</string>
+    <string name="pact_widget_description">The Mac\'s volume and what it plays, its battery and stats, and today\'s screen time. Small, it is just the remote.</string>
     <string name="mac_widget_description">The Mac\'s battery, internet, memory, CPU and disk, as the Mac last sent them. Tap to refresh.</string>
     <string name="claude_widget_description">Claude Code limits for Work and Personal, as the Mac reads them. Tap an account for its graph.</string>
 </resources>

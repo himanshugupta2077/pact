@@ -38,6 +38,7 @@ import app.pact.ship.PhoneShip
 import app.pact.util.hasUsageAccess
 import app.pact.widget.ClaudeWidget
 import app.pact.widget.MacWidget
+import app.pact.widget.PactWidget
 import app.pact.widget.ScreenWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -126,6 +127,11 @@ open class PactApp : Application() {
                             MacWidget.updateAll(this@PactApp)
                             MacWidget.refreshIfStale(this@PactApp)
                         }
+                        // Redraw first so old media greys at once, then ask the Mac.
+                        runCatching {
+                            PactWidget.updateAll(this@PactApp)
+                            PactWidget.refreshIfStale(this@PactApp)
+                        }
                     }
                 }
             },
@@ -211,7 +217,8 @@ open class PactApp : Application() {
                 }
                 // Claude usage comes from the Mac, so it does not wait on the screen-time module.
                 if (ClaudeWidget.isPlaced(this@PactApp)) runCatching { ClaudeUsage.refresh(this@PactApp) }
-                if (MacWidget.isPlaced(this@PactApp)) runCatching { MacStatus.refresh(this@PactApp) }
+                if (MacWidget.isPlaced(this@PactApp) || PactWidget.isPlaced(this@PactApp)) runCatching { MacStatus.refresh(this@PactApp) }
+                if (PactWidget.isPlaced(this@PactApp)) runCatching { PactWidget.refreshIfStale(this@PactApp) }
                 if (modules.isOn(Module.MAC_ALERTS)) app.pact.macalert.MacAlert.flush(this@PactApp)
                 delay(5 * 60 * 1000L)
             }
