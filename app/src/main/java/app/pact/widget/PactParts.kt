@@ -1,8 +1,10 @@
 package app.pact.widget
 
 import app.pact.ship.AllDevicesDay
+import app.pact.ship.MacNap
 import app.pact.ship.MacReport
 import app.pact.ship.RemoteState
+import app.pact.ship.napText
 import app.pact.ship.shortDuration
 import java.time.ZoneId
 
@@ -53,7 +55,8 @@ data class MacHeader(
     val charging: Boolean = false,
 )
 
-fun macHeader(report: MacReport?, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): MacHeader {
+fun macHeader(report: MacReport?, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), nap: MacNap? = null): MacHeader {
+    if (nap != null) return MacHeader(listOf(Piece("Asleep", Piece.CREAM)))
     if (report?.publishedAtMs == null) return MacHeader(listOf(Piece("waiting for the Mac", Piece.DIM)))
     if (macStale(report, nowMs)) {
         val clock = clockText(report.publishedAtMs, nowMs, zone)
@@ -101,7 +104,9 @@ fun mediaText(
     unreachable: Boolean,
     nowMs: Long,
     zone: ZoneId = ZoneId.systemDefault(),
+    nap: MacNap? = null,
 ): MediaText {
+    if (nap != null) return MediaText("The Mac is asleep", listOf(Piece(napText(nap) { clockText(it, nowMs, zone) }, Piece.DIM)), grey = true)
     if (!configured) return MediaText("Mac remote", listOf(Piece("Not set up on this phone", Piece.DIM)), grey = true)
     if (state == null) {
         return if (unreachable) MediaText("Mac remote", listOf(Piece("Mac not reachable · tap to try again", 1)), grey = true)

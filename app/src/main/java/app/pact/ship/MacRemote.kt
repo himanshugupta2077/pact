@@ -165,22 +165,60 @@ object MacRemote {
         return ok != null
     }
 
-    private fun request(context: Context, body: JSONObject?): Unit? {
+    /**
+     * Tells the Mac to sleep, and when to wake (null: when the lid opens). Blocking. Tells
+     * "never reached" from "no answer", because after the second one the Mac may be asleep.
+     */
+    fun sleep(context: Context, wakeAtMs: Long?): SleepAnswer {
+        val app = context.applicationContext
+        val conn = runCatching { open(app, "") }.getOrNull()
+            ?: return SleepAnswer.No("I can't reach the Mac. Is Tailscale on?")
+        try {
+            conn.connectTimeout = 5_000
+            conn.readTimeout = 10_000
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            val body = JSONObject().put("action", "sleep")
+            if (wakeAtMs != null) body.put("wake_at", wakeAtMs / 1000)
+            val bytes = body.toString().toByteArray(Charsets.UTF_8)
+            conn.setFixedLengthStreamingMode(bytes.size)
+            val out = runCatching { conn.outputStream }.getOrElse {
+                return SleepAnswer.No("The Mac didn't answer. It may be asleep or offline.")
+            }
+            val row = runCatching {
+                out.use { it.write(bytes) }
+                if (conn.responseCode == 400) return SleepAnswer.No("The Mac's menu bar app needs an update.")
+                if (conn.responseCode !in 200..299) return SleepAnswer.No("The Mac refused (${conn.responseCode}).")
+                JSONObject(conn.inputStream.bufferedReader().readText()).getJSONObject("sleep")
+            }.getOrElse { return SleepAnswer.Unknown }
+            return if (row.optBoolean("ok")) SleepAnswer.Ok else SleepAnswer.No(row.optString("why").ifBlank { "The Mac said no." })
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** A connection to the Mac's /remote with the token, or null when it can't be tried. */
+    private fun open(context: Context, query: String): HttpURLConnection? {
         if (!configured) return null
         val token = File(context.filesDir, "macalert/token").takeIf { it.isFile }?.readText()?.trim()
             ?.takeIf { it.length >= 16 } ?: return null
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val have = prefs.getString(KEY_ART, null).orEmpty()
         // Bound to the VPN: the Mac's address must never be tried over a carrier.
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val net = cm?.activeNetwork ?: return null
         if (cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) return null
-        val url = URL(remoteUrl + "?have=" + URLEncoder.encode(have, "UTF-8"))
-        val conn = net.openConnection(url) as HttpURLConnection
+        val conn = net.openConnection(URL(remoteUrl + query)) as HttpURLConnection
+        conn.setRequestProperty("Authorization", "Bearer $token")
+        return conn
+    }
+
+    private fun request(context: Context, body: JSONObject?): Unit? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val have = prefs.getString(KEY_ART, null).orEmpty()
+        val conn = open(context, "?have=" + URLEncoder.encode(have, "UTF-8")) ?: return null
         val text = try {
             conn.connectTimeout = 1_500
             conn.readTimeout = 5_000
-            conn.setRequestProperty("Authorization", "Bearer $token")
             if (body != null) {
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)
                 conn.requestMethod = "POST"

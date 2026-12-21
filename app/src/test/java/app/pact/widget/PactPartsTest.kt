@@ -1,5 +1,6 @@
 package app.pact.widget
 
+import app.pact.ship.MacNap
 import app.pact.ship.AllDevicesDay
 import app.pact.ship.MacRemote
 import app.pact.ship.MacStatus
@@ -90,6 +91,17 @@ class PactPartsTest {
         assertEquals("MacBook Air", macShortName("Himanshu’s MacBook Air"))
         assertEquals("MacBook Air", macShortName("MacBook Air"))
         assertEquals("Mac", macShortName(null))
+    }
+
+    @Test
+    fun asleepSaysWhenItIsBack() {
+        val nap = MacNap(0L, Instant.parse("2026-12-20T13:31:30Z").toEpochMilli())
+        val now = Instant.parse("2026-12-20T13:01:30Z").toEpochMilli()
+        assertEquals("Asleep", macHeader(null, now, zone, nap).net.joinToString("") { it.text })
+        val media = mediaText(null, configured = true, unreachable = true, nowMs = now, zone = zone, nap = nap)
+        assertTrue(media.grey)
+        assertEquals("The Mac is asleep", media.title)
+        assertEquals("Back at " + clockText(nap.wakeAtMs!!, now, zone), media.under.joinToString("") { it.text })
     }
 
     @Test

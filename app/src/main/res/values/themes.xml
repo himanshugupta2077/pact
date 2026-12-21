@@ -6,4 +6,9 @@
         <item name="android:windowBackground">@color/pact_bg</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+    <!-- A sheet over whatever is on screen. -->
+    <style name="Theme.Pact.Sheet" parent="Theme.Pact">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
 </resources>

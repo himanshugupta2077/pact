@@ -28,7 +28,9 @@ import android.widget.RemoteViews
 import app.pact.MainActivity
 import app.pact.R
 import app.pact.ship.AllDevices
+import app.pact.ship.MacNap
 import app.pact.ship.MacRemote
+import app.pact.ship.MacSleep
 import app.pact.ship.MacStatus
 import app.pact.ship.RemoteState
 import app.pact.ship.shortDuration
@@ -153,6 +155,7 @@ class PactWidget : AppWidgetProvider() {
             val report: app.pact.ship.MacReport?,
             val remote: RemoteState?,
             val unreachable: Boolean,
+            val nap: MacNap?,
             val cover: Bitmap,
             val accent: Int,
             val day: app.pact.ship.AllDevicesDay?,
@@ -170,6 +173,7 @@ class PactWidget : AppWidgetProvider() {
                         report = MacStatus.cached(context),
                         remote = remote,
                         unreachable = MacRemote.unreachable(context, now),
+                        nap = MacSleep.showing(context, now),
                         cover = cover,
                         accent = accent,
                         day = runCatching { AllDevices.live(context) }.getOrNull(),
@@ -186,6 +190,7 @@ class PactWidget : AppWidgetProvider() {
             val v = RemoteViews(context.packageName, R.layout.widget_pact)
             fun show(view: Int, on: Boolean) = v.setViewVisibility(view, if (on) View.VISIBLE else View.GONE)
             show(R.id.pact_header, PactPart.HEADER in parts)
+            show(R.id.pact_sleep, PactPart.HEADER in parts && MacRemote.configured)
             show(R.id.pact_stats, PactPart.STATS in parts)
             show(R.id.pact_screen, PactPart.SCREEN in parts)
             show(R.id.pact_classes, PactPart.CLASSES in parts)
@@ -194,7 +199,7 @@ class PactWidget : AppWidgetProvider() {
 
             // The Mac.
             v.setContentDescription(R.id.pact_header, macShortName(d.report?.name) + ", tap to refresh")
-            val header = macHeader(d.report, d.now)
+            val header = macHeader(d.report, d.now, nap = d.nap)
             show(R.id.pact_wifi, header.wifi)
             v.setInt(R.id.pact_wifi, "setImageAlpha", 160)
             v.setTextViewText(R.id.pact_net, spans(header.net))
@@ -205,8 +210,11 @@ class PactWidget : AppWidgetProvider() {
             val stats = macStatColumns(d.report, d.now)
             listOf(R.id.pact_cpu, R.id.pact_memory, R.id.pact_disk).forEachIndexed { i, view -> v.setTextViewText(view, spans(stats[i])) }
 
+            v.setInt(R.id.pact_sleep_icon, "setColorFilter", if (d.nap != null) BLUE else CREAM)
+            v.setInt(R.id.pact_sleep_icon, "setImageAlpha", if (d.nap != null) 255 else 160)
+
             // What it plays.
-            val media = mediaText(d.remote, MacRemote.configured, d.unreachable, d.now)
+            val media = mediaText(d.remote, MacRemote.configured, d.unreachable, d.now, nap = d.nap)
             val off = media.grey
             v.setTextViewText(R.id.pact_title, media.title)
             v.setTextColor(R.id.pact_title, if (off) DIM else CREAM)
@@ -274,6 +282,13 @@ class PactWidget : AppWidgetProvider() {
                 v.setOnClickPendingIntent(target, broadcast(context, action))
             }
             v.setOnClickPendingIntent(R.id.pact_header, broadcast(context, "refresh"))
+            v.setOnClickPendingIntent(
+                R.id.pact_sleep,
+                PendingIntent.getActivity(
+                    context, 41, Intent(context, MacSleepActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
             val open = Intent(context, MainActivity::class.java)
                 .putExtra(ScreenWidget.EXTRA_OPEN, ScreenWidget.OPEN_SCREEN_TIME)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

@@ -1,0 +1,32 @@
+package app.pact.ship
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MacSleepTest {
+    private val asked = 1_000_000_000L
+    private val nap = MacNap(asked, asked + 20 * 60_000L)
+
+    private fun report(at: Long, sleeping: Boolean = false) =
+        MacStatus.parse("""{"schema":1,"sleeping":$sleeping,"published_at":"${java.time.Instant.ofEpochMilli(at)}"}""", 0L)
+
+    @Test
+    fun asleepUntilTheMacIsHeardFrom() {
+        val later = asked + 10 * 60_000L
+        assertTrue(stillAsleep(nap, null, later))
+        assertTrue("from before asking", stillAsleep(nap, report(asked - 5_000), later))
+        assertTrue("its answer as it fell asleep", stillAsleep(nap, report(asked + 20_000), later))
+        assertTrue("its goodbye", stillAsleep(nap, report(asked + 70_000, sleeping = true), later))
+        assertFalse("the lid was opened", stillAsleep(nap, report(asked + 5 * 60_000L), later))
+        assertFalse("long past the time", stillAsleep(nap, null, nap.wakeAtMs!! + MacSleep.WAIT_MS + 1))
+        assertTrue("no wake time never runs out", stillAsleep(MacNap(asked, null), null, asked + 86_400_000L))
+    }
+
+    @Test
+    fun saysWhenItIsBack() {
+        assertEquals("Back at 8:52 pm", napText(nap) { "8:52 pm" })
+        assertEquals("Until you open the lid", napText(MacNap(asked, null)) { "" })
+    }
+}

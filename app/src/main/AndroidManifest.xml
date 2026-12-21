@@ -24,6 +24,8 @@
     <uses-permission
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
+    <!-- Mac sleep: stays up from just before the Mac wakes until it answers. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Hotspot module: foreground relay, Mac's Bluetooth beacon, mobile-data speed check. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -201,6 +203,20 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_pact_info" />
         </receiver>
+
+        <!-- The Pact widget's moon: put the Mac to sleep, and when it wakes. -->
+        <activity
+            android:name=".widget.MacSleepActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Pact.Sheet" />
+
+        <!-- The alarm just before the Mac wakes: hotspot on. -->
+        <receiver
+            android:name=".ship.MacSleepReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".enforce.StartReceiver"

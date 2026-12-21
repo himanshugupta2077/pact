@@ -14,97 +14,130 @@
     android:paddingEnd="10dp"
     android:paddingBottom="10dp">
 
-    <!-- The Mac: name on the left; internet and battery on the right, or when it was last heard. -->
+    <!-- The Mac's two lines, with the moon beside both of them so it is big enough to hit. -->
     <LinearLayout
-        android:id="@+id/pact_header"
         android:layout_width="match_parent"
-        android:layout_height="22dp"
-        android:layout_marginEnd="4dp"
-        android:background="@drawable/widget_tap"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <ImageView
-            android:id="@+id/pact_wifi"
-            android:layout_width="15dp"
-            android:layout_height="15dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/widget_ic_wifi" />
-
-        <!-- Status dot and network name; shortens first, so the battery always shows. -->
-        <TextView
-            android:id="@+id/pact_net"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#99F4EFE6"
-            android:textSize="12sp" />
-
-        <ImageView
-            android:id="@+id/pact_battery_icon"
-            android:layout_width="24dp"
-            android:layout_height="12dp"
-            android:layout_marginStart="10dp"
-            android:importantForAccessibility="no"
-            android:scaleType="fitCenter" />
-
-        <TextView
-            android:id="@+id/pact_battery"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:fontFamily="sans-serif-medium"
-            android:fontFeatureSettings="tnum"
-            android:maxLines="1"
-            android:textColor="#FFF4EFE6"
-            android:textSize="12sp" />
-    </LinearLayout>
-
-    <!-- CPU on the left, memory in the middle, disk on the right. -->
-    <LinearLayout
-        android:id="@+id/pact_stats"
-        android:layout_width="match_parent"
-        android:layout_height="18dp"
-        android:layout_marginTop="2dp"
-        android:layout_marginEnd="4dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/pact_cpu"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:fontFeatureSettings="tnum"
-            android:gravity="start"
-            android:maxLines="1"
-            android:textSize="11sp" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/pact_memory"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:fontFeatureSettings="tnum"
-            android:gravity="center"
-            android:maxLines="1"
-            android:textSize="11sp" />
+            <!-- The Mac: name on the left; internet and battery on the right, or when it was last heard. -->
+            <LinearLayout
+                android:id="@+id/pact_header"
+                android:layout_width="match_parent"
+                android:layout_height="22dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/widget_tap"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/pact_disk"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:fontFeatureSettings="tnum"
-            android:gravity="end"
-            android:maxLines="1"
-            android:textSize="11sp" />
+                <ImageView
+                    android:id="@+id/pact_wifi"
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/widget_ic_wifi" />
+
+                <!-- Status dot and network name; shortens first, so the battery always shows. -->
+                <TextView
+                    android:id="@+id/pact_net"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#99F4EFE6"
+                    android:textSize="12sp" />
+
+                <ImageView
+                    android:id="@+id/pact_battery_icon"
+                    android:layout_width="24dp"
+                    android:layout_height="12dp"
+                    android:layout_marginStart="10dp"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/pact_battery"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
+                    android:maxLines="1"
+                    android:textColor="#FFF4EFE6"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- CPU on the left, memory in the middle, disk on the right. -->
+            <LinearLayout
+                android:id="@+id/pact_stats"
+                android:layout_width="match_parent"
+                android:layout_height="18dp"
+                android:layout_marginTop="2dp"
+                android:layout_marginEnd="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/pact_cpu"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="start"
+                    android:maxLines="1"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/pact_memory"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/pact_disk"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="end"
+                    android:maxLines="1"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Opens the sleep sheet. -->
+        <FrameLayout
+            android:id="@+id/pact_sleep"
+            android:layout_width="40dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_tap"
+            android:contentDescription="Put the Mac to sleep">
+
+            <ImageView
+                android:id="@+id/pact_sleep_icon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_ic_moon" />
+        </FrameLayout>
     </LinearLayout>
 
     <FrameLayout
