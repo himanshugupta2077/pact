@@ -211,7 +211,8 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity=""
-            android:theme="@style/Theme.Pact.Sheet" />
+            android:theme="@style/Theme.Pact.Sheet"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- The alarm just before the Mac wakes: hotspot on. -->
         <receiver

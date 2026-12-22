@@ -50,7 +50,23 @@ import app.pact.ship.MacNap
 import app.pact.ship.MacRemote
 import app.pact.ship.MacSleep
 import app.pact.ship.SleepAnswer
+import app.pact.ship.NapUnit
+import app.pact.ship.customSeconds
+import app.pact.ship.napLength
+import app.pact.ship.napProblem
 import app.pact.ship.napText
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import app.pact.ui.theme.Amber
 import app.pact.ui.theme.Ink
 import app.pact.ui.theme.Paper
@@ -71,7 +87,10 @@ class MacSleepActivity : ComponentActivity() {
     }
 }
 
-private val PICKS = listOf(10 to "10 min", 20 to "20 min", 30 to "30 min", 45 to "45 min", 60 to "1 hour", 120 to "2 hours")
+private val PICKS = listOf(600L to "10 min", 1200L to "20 min", 1800L to "30 min", 2700L to "45 min", 3600L to "1 hour", 7200L to "2 hours")
+
+/** What is picked: one of [PICKS], a typed time, or no wake time. */
+private enum class Choice { PICK, CUSTOM, LID }
 private val Soft = Paper.copy(alpha = 0.65f)
 private val Line = Paper.copy(alpha = 0.16f)
 
@@ -80,7 +99,19 @@ private fun SleepSheet(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var asleep by remember { mutableStateOf(MacSleep.showing(context)) }
-    var minutes by remember { mutableStateOf(MacSleep.lastMinutes(context)) }
+    val last = remember { MacSleep.lastSeconds(context) }
+    var choice by remember { mutableStateOf(if (last == null) Choice.LID else if (PICKS.any { it.first == last }) Choice.PICK else Choice.CUSTOM) }
+    var picked by remember { mutableStateOf(if (choice == Choice.PICK) last!! else 1200L) }
+    // The custom time opens as it was last sent, else 15 min.
+    var unit by remember { mutableStateOf(if (choice == Choice.CUSTOM) NapUnit.of(last!!) else NapUnit.MINUTES) }
+    var typed by remember { mutableStateOf(if (choice == Choice.CUSTOM) (last!! / unit.seconds).toString() else "15") }
+    val seconds: Long? = when (choice) {
+        Choice.PICK -> picked
+        Choice.CUSTOM -> customSeconds(typed, unit)
+        Choice.LID -> null
+    }
+    val invalid = if (choice == Choice.CUSTOM) napProblem(seconds) else null
+    val focus = remember { FocusRequester() }
     var sending by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
@@ -99,11 +130,11 @@ private fun SleepSheet(onClose: () -> Unit) {
     }
 
     fun send() {
-        if (sending) return
+        if (sending || invalid != null) return
         sending = true
         problem = null
         scope.launch {
-            val (answer, nap) = withContext(Dispatchers.IO) { MacSleep.ask(context, minutes) }
+            val (answer, nap) = withContext(Dispatchers.IO) { MacSleep.ask(context, seconds) }
             sending = false
             when (answer) {
                 is SleepAnswer.No -> problem = answer.why
@@ -134,6 +165,7 @@ private fun SleepSheet(onClose: () -> Unit) {
                 // Taps on the sheet itself don't close it.
                 .clickable(remember { MutableInteractionSource() }, indication = null) {}
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 22.dp, vertical = 24.dp),
         ) {
             val nap = asleep
@@ -145,25 +177,55 @@ private fun SleepSheet(onClose: () -> Unit) {
                 for (row in PICKS.chunked(3)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for ((value, label) in row) {
-                            Pick(label, minutes == value, Modifier.weight(1f)) { minutes = value; now = System.currentTimeMillis() }
+                            Pick(label, choice == Choice.PICK && picked == value, Modifier.weight(1f)) {
+                                choice = Choice.PICK; picked = value; problem = null; now = System.currentTimeMillis()
+                            }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                Pick("Don't, I'll open the lid", minutes == null, Modifier.fillMaxWidth()) { minutes = null }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pick("Custom", choice == Choice.CUSTOM, Modifier.weight(1f)) {
+                        choice = Choice.CUSTOM; problem = null; now = System.currentTimeMillis()
+                    }
+                    Pick("Don't, I'll open the lid", choice == Choice.LID, Modifier.weight(2f)) { choice = Choice.LID; problem = null }
+                }
+                if (choice == Choice.CUSTOM) {
+                    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val shape = RoundedCornerShape(14.dp)
+                        BasicTextField(
+                            typed,
+                            { typed = it.take(8); problem = null; now = System.currentTimeMillis() },
+                            Modifier.weight(1.2f).heightIn(min = 48.dp).focusRequester(focus)
+                                .border(1.dp, if (invalid != null) Amber else Paper, shape)
+                                .semantics { contentDescription = "How long, in ${unit.label}" },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Paper, fontSize = 18.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
+                            cursorBrush = SolidColor(Paper),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { send() }),
+                            decorationBox = { field -> Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { field() } },
+                        )
+                        for (u in NapUnit.entries.reversed()) {
+                            Pick(u.label, unit == u, Modifier.weight(1f)) { unit = u; problem = null; now = System.currentTimeMillis() }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    problem ?: minutes?.let {
-                        "Back at ${MacSleep.clock(now + it * 60_000L)}. I'll turn this phone's hotspot on just before, and Telegram tells you when the Mac is online."
+                    problem ?: invalid ?: seconds?.let {
+                        "Back in ${napLength(it)}, at ${MacSleep.clock(now + it * 1000L)}. I'll turn this phone's hotspot on just before, and Telegram tells you when the Mac is online."
                     } ?: "It stays asleep until you open it. The hotspot is left alone.",
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = if (problem != null) Amber else Soft, fontSize = 13.sp, lineHeight = 19.sp, minLines = 2,
+                    color = if (problem != null || invalid != null) Amber else Soft, fontSize = 13.sp, lineHeight = 19.sp, minLines = 2,
                 )
                 Spacer(Modifier.height(18.dp))
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp))
-                        .background(if (sending) Paper.copy(alpha = 0.5f) else Paper)
-                        .clickable(enabled = !sending, role = Role.Button, onClick = ::send),
+                        .background(if (sending || invalid != null) Paper.copy(alpha = 0.5f) else Paper)
+                        .clickable(enabled = !sending && invalid == null, role = Role.Button, onClick = ::send),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(if (sending) "Telling the Mac…" else "Sleep now", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
@@ -204,6 +266,6 @@ private fun Pick(label: String, on: Boolean, modifier: Modifier, onPick: () -> U
             .selectable(on, role = Role.RadioButton, onClick = onPick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (on) Paper else Soft, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = if (on) Paper else Soft, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }

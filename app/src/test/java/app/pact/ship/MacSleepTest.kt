@@ -25,6 +25,25 @@ class MacSleepTest {
     }
 
     @Test
+    fun customTimes() {
+        assertEquals(5400L, customSeconds("1.5", NapUnit.HOURS))
+        assertEquals(90L, customSeconds(" 90 ", NapUnit.SECONDS))
+        assertEquals(172_800L, customSeconds("2", NapUnit.DAYS))
+        assertEquals(null, customSeconds("abc", NapUnit.MINUTES))
+        assertEquals(null, customSeconds("0", NapUnit.MINUTES))
+        assertEquals(NapUnit.MINUTES, NapUnit.of(5400))
+        assertEquals(NapUnit.SECONDS, NapUnit.of(90))
+        assertEquals(NapUnit.DAYS, NapUnit.of(172_800))
+        assertTrue(napProblem(59)!!.startsWith("A minute"))
+        assertEquals(null, napProblem(60))
+        assertEquals("A week at most.", napProblem(MacSleep.MAX_SECONDS + 1))
+        assertEquals("1 h 30 min", napLength(5400))
+        assertEquals("1 min 30 s", napLength(90))
+        assertEquals("2 days 3 h", napLength(2 * 86_400L + 3 * 3600 + 59))
+        assertEquals("1 day", napLength(86_400))
+    }
+
+    @Test
     fun saysWhenItIsBack() {
         assertEquals("Back at 8:52 pm", napText(nap) { "8:52 pm" })
         assertEquals("Until you open the lid", napText(MacNap(asked, null)) { "" })

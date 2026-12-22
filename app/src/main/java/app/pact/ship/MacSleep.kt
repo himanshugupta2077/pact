@@ -64,18 +64,22 @@ object MacSleep {
     fun showing(context: Context, now: Long = System.currentTimeMillis()): MacNap? =
         nap(context)?.takeIf { stillAsleep(it, MacStatus.cached(context), now) }
 
-    /** The last pick; null for "until I open it". */
-    fun lastMinutes(context: Context): Int? = prefs(context).getInt("minutes", 20).takeIf { it > 0 }
+    /** Shortest and longest sleep with a wake time. The Mac takes a few seconds to fall asleep. */
+    const val MIN_SECONDS = 60L
+    const val MAX_SECONDS = 7 * 86_400L
 
-    /** Asks the Mac. Blocking; call off the main thread. [minutes] null: no wake time. */
-    fun ask(context: Context, minutes: Int?): Pair<SleepAnswer, MacNap> {
+    /** The last pick in seconds; null for "until I open it". */
+    fun lastSeconds(context: Context): Long? = prefs(context).getLong("seconds", 20 * 60L).takeIf { it > 0L }
+
+    /** Asks the Mac. Blocking; call off the main thread. [seconds] null: no wake time. */
+    fun ask(context: Context, seconds: Long?): Pair<SleepAnswer, MacNap> {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         // Whole seconds: that is what the Mac's scheduler takes.
-        val nap = MacNap(now, minutes?.let { now / 1000 * 1000 + it * 60_000L })
+        val nap = MacNap(now, seconds?.let { now / 1000 * 1000 + it * 1000L })
         val before = nap(app)
         save(app, nap)
-        prefs(app).edit().putInt("minutes", minutes ?: 0).apply()
+        prefs(app).edit().putLong("seconds", seconds ?: 0L).apply()
         val answer = MacRemote.sleep(app, nap.wakeAtMs)
         if (answer is SleepAnswer.No) save(app, before)
         Relay.log(app, "Mac asked to sleep${nap.wakeAtMs?.let { " until ${clock(it)}" } ?: ""}: ${if (answer is SleepAnswer.No) answer.why else answer}")
@@ -122,7 +126,8 @@ object MacSleep {
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pact:mac-wakes")
         lock?.acquire(LEAD_MS + WAIT_MS + 60_000L)
         try {
-            if (MacRemote.refreshNow(app)) {
+            // A short sleep's alarm comes before the Mac is even asleep: its answer means nothing then.
+            if (wake - (nap(app)?.askedAtMs ?: 0L) > 3 * 60_000L && MacRemote.refreshNow(app)) {
                 Relay.log(app, "Mac is awake already: the hotspot stays as it is")
                 return finish(app)
             }
@@ -205,4 +210,36 @@ class MacSleepReceiver : BroadcastReceiver() {
                 .onFailure { Relay.log(app, "waiting for the Mac failed: ${it.message}") }
         }, "mac-wakes").start()
     }
+}
+
+/** The custom time's units, largest first. */
+enum class NapUnit(val label: String, val seconds: Long) {
+    DAYS("days", 86_400L), HOURS("hours", 3_600L), MINUTES("min", 60L), SECONDS("sec", 1L);
+
+    companion object {
+        /** The largest unit that [seconds] is a whole number of, so 5400 shows as 90 min. */
+        fun of(seconds: Long): NapUnit = entries.first { seconds % it.seconds == 0L }
+    }
+}
+
+/** Seconds from what was typed ("1.5", hours), or null when it isn't a number above zero. */
+fun customSeconds(typed: String, unit: NapUnit): Long? {
+    val n = typed.trim().replace(',', '.').toDoubleOrNull() ?: return null
+    if (n.isNaN() || n <= 0.0 || n > 1e7) return null
+    return Math.round(n * unit.seconds)
+}
+
+/** Why [seconds] can't be a wake time, or null when it can. */
+fun napProblem(seconds: Long?): String? = when {
+    seconds == null -> "Type a number."
+    seconds < MacSleep.MIN_SECONDS -> "A minute at least: the Mac needs a moment to fall asleep."
+    seconds > MacSleep.MAX_SECONDS -> "A week at most."
+    else -> null
+}
+
+/** "1 h 30 min", "45 s", "2 days 3 h": the two largest parts. */
+fun napLength(seconds: Long): String {
+    val parts = listOf(seconds / 86_400 to "day", seconds % 86_400 / 3600 to "h", seconds % 3600 / 60 to "min", seconds % 60 to "s")
+        .filter { it.first > 0 }.take(2)
+    return parts.joinToString(" ") { (n, u) -> if (u == "day") "$n day${if (n == 1L) "" else "s"}" else "$n $u" }
 }
