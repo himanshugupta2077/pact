@@ -12,6 +12,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import app.pact.calls.CallWatch
 import app.pact.data.EditLock
 import app.pact.data.FocusStore
 import app.pact.data.GroupRepository
@@ -161,6 +162,7 @@ open class PactApp : Application() {
         }
         startUploader()
         startHelperWatch()
+        scope.launch { CallWatch.watch(this@PactApp) }
     }
 
     /** Hotspot needs a foreground service; the helper is stopped when its module goes off. */

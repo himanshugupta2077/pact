@@ -39,7 +39,8 @@ object HelperMain {
         thread(isDaemon = true, name = "apk-watch") {
             while (true) {
                 Thread.sleep(30_000)
-                if (!File(apk).exists()) exitProcess(0)
+                // A call being recorded keeps the old code alive until it ends.
+                if (!File(apk).exists() && !CallRecorder.isRecording) exitProcess(0)
             }
         }
         while (true) {
@@ -53,20 +54,33 @@ object HelperMain {
             socket.soTimeout = 20_000
             val line = socket.inputStream.bufferedReader().readLine()?.trim().orEmpty()
             if (!line.startsWith("$token ")) return
-            val reply = when (line.removePrefix("$token ")) {
+            val command = line.removePrefix("$token ")
+            val reply = when (command) {
                 "ping" -> "ok $apk"
                 "tether on" -> runCatching { tether(true) }.getOrElse { "failed: ${it.cause ?: it}" }
                 "tether off" -> runCatching { tether(false) }.getOrElse { "failed: ${it.cause ?: it}" }
+                "rec stop" -> CallRecorder.stop()
+                "rec discard" -> CallRecorder.discard()
+                "rec status" -> CallRecorder.status()
                 "exit" -> {
+                    // Payment mode or a reinstall: save the call before going.
+                    if (CallRecorder.isRecording) CallRecorder.stop()
                     socket.outputStream.write("bye\n".toByteArray())
                     socket.outputStream.flush()
                     exitProcess(0)
                 }
-                else -> "unknown"
+                else -> if (command.startsWith("rec start ")) recordTo(command.removePrefix("rec start ")) else "unknown"
             }
             socket.outputStream.write("$reply\n".toByteArray())
             socket.outputStream.flush()
         }
+    }
+
+    /** Only into Pact's own folder: this is not a way to write files anywhere as the shell user. */
+    private fun recordTo(path: String): String {
+        val file = File(path).canonicalFile
+        if (!file.path.contains("/Android/data/app.pact/files/calls/")) return "refused: not Pact's folder"
+        return runCatching { CallRecorder.start(file.path) }.getOrElse { "failed: ${it.cause ?: it}" }
     }
 
     /** Wi-Fi tethering through the tethering service, as the shell user. "on result 0" = done. */

@@ -6,6 +6,7 @@ import app.pact.BuildConfig
 import app.pact.data.GroupRule
 import app.pact.ui.common.windowRuleLabel
 import app.pact.PactApp
+import app.pact.calls.CallWatch
 import app.pact.macalert.CodeToMac
 import app.pact.macalert.MacAlert
 import app.pact.enforce.BankMode
@@ -137,6 +138,14 @@ object ModuleStatuses {
         Module.CODE_TO_MAC ->
             if (!CodeToMac.canReadTexts(app)) ModuleStatus(Tone.BAD, "No SMS permission", "· see this page")
             else macLink(app, CodeToMac.lastResult(app), "Copied", "for a code")
+        Module.CALLS -> when {
+            CallWatch.recording -> ModuleStatus(Tone.ACTIVE, "Recording", "this call")
+            !Helper.isRunning(app) -> ModuleStatus(Tone.BAD, "Not ready", "· the helper is off, calls won't be recorded")
+            else -> {
+                val n = CallWatch.folder(app).listFiles { f -> f.name.endsWith(".m4a") }?.size ?: 0
+                ModuleStatus(Tone.GOOD, "Ready", "· $n on the phone")
+            }
+        }
         Module.OUTBOX -> outbox(app)
     }
 

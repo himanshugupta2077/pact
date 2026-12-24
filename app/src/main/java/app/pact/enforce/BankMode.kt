@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.util.Log
 import app.pact.PactApp
+import app.pact.calls.CallWatch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.coroutines.coroutineContext
@@ -91,6 +92,7 @@ object BankMode {
 
         Log.i(TAG, "on for $packageName")
         val keepAdb = keepAdb(context)
+        if (!keepAdb) CallWatch.saveBeforeHelperEnds(context)
         runCatching {
             if (!keepAdb) {
                 if (adbWifi == 1) Settings.Global.putInt(resolver, ADB_WIFI_ENABLED, 0)

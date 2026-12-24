@@ -219,6 +219,11 @@
             android:name=".ship.MacSleepReceiver"
             android:exported="false" />
 
+        <!-- Stop and Discard on the call recording notification. -->
+        <receiver
+            android:name=".calls.CallReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".enforce.StartReceiver"
             android:exported="false">

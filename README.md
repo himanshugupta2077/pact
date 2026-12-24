@@ -12,6 +12,7 @@ Android app for the Nothing Phone 2, built from modules. Each one is switched on
 | Protection | `protection` | Items 9 and 10 below |
 | Helper | `helper` | Pact's own shell-level helper (replaces Shizuku, which BHIM flags as a rooting app) |
 | Hotspot | `hotspot` | The Mac's hotspot relay (LAN :8080, ntfy, Bluetooth), moved in from mac-menu-toolkit |
+| Calls | `calls` | Records every call by itself, both sides: phone calls and any app that uses call mode (Teams, Slack, WhatsApp). Off by default |
 | Instagram to Mac | `mac-alerts` | Sends each Instagram notification to the Mac over Tailscale and clears it on the phone. The Mac (mac-menu-toolkit, Instagram alerts) decides who to alert for. Needs `macAlertUrl` in `pact.local.json` and the Mac's token in `files/macalert/token` (below) |
 | Codes to Mac | `code-to-mac` | Copies the one-time code in a new text message to the Mac's clipboard. Same Mac address and token as Instagram to Mac, plus one permission (below) |
 | Outbox | `outbox` | Messages an AI drafted on the Mac (Slack, email, Teams): review, edit, redo and send them from the phone. Needs `hubUrl` in `pact.local.json` and the Mac's token in `files/hub/token` (below) |
@@ -27,13 +28,21 @@ The card at the top of the home screen, for when a payment app still complains w
 
 ### Helper
 
-Android 16 lets only the system or the adb shell start Wi-Fi tethering. Pact pairs once with the phone's own wireless debugging (`pact-unlock pair`), then starts `app.pact.helper.HelperMain` with `app_process` over that connection: wireless debugging is on for a few seconds and off again. The helper listens on 127.0.0.1:47231, answers only requests with Pact's token, and knows `ping`, `tether on|off` and `exit`.
+Android 16 lets only the system or the adb shell start Wi-Fi tethering. Pact pairs once with the phone's own wireless debugging (`pact-unlock pair`), then starts `app.pact.helper.HelperMain` with `app_process` over that connection: wireless debugging is on for a few seconds and off again. The helper listens on 127.0.0.1:47231, answers only requests with Pact's token, and knows `ping`, `tether on|off`, `rec start|stop|status|discard` and `exit`.
 
 It stops at reboot, when payment mode or the kill switch turns USB debugging off, and on reinstall (the APK path changes, so the old helper exits). Pact starts it again after payment mode, every 5 minutes, and on a hotspot request.
 
 Starts do not need Wi-Fi. The first start over wireless debugging (or `pact-unlock helper` over USB) also opens adbd's plain TCP port 47235, as `adb tcpip 47235` does (not the standard 5555, which mass scanners probe). That port stays open through payment mode and the kill switch until the phone restarts, and Pact starts the helper through 127.0.0.1:47235 with its own adb key, so the hotspot comes on with Wi-Fi off and the phone locked. adbd still asks for key approval on that port, but it listens on every interface, so someone on the same network could raise an "Allow USB debugging?" prompt. With no USB cable in, Pact's accessibility service taps Cancel on that prompt and logs it to `helper.log`; with a cable in it leaves it for you. After a reboot the port is closed until the phone is on Wi-Fi once or `pact-unlock helper` runs over USB.
 
 When the helper can't start or answer (mainly after a reboot, before the port is open), Pact taps the Hotspot tile in Quick Settings with its accessibility service instead: it wakes the screen, allows Quick Settings on the lock screen for those few seconds, taps the tile with a touch gesture, then turns that setting back off. The screen goes off about 10 s later through a briefly shortened screen timeout, which is then restored (Nothing OS breaks the lock-screen action). No unlock needed. A request for the state the hotspot is already in does nothing, so repeat asks don't wake the screen. It does not work during payment mode or the kill switch, which switch accessibility off.
+
+### Calls
+
+An app can't hear the other side of a call, so the helper records (`helper/CallRecorder.kt`) and `calls/CallWatch.kt` starts it when the phone enters call mode. App calls are copied before they reach the earpiece, speaker or Bluetooth, so the output doesn't matter. Android caps that copy at 16 kHz. You are on the left channel and the other side on the right; without headphones the mic also picks up some of the other side.
+
+A notification shows the app and time, with **Stop** and **Discard**. A silent alert says so when a call isn't being recorded or the other side came through silent. Files are `Android/data/app.pact/files/calls/<date>-<App>.m4a`, on the phone only: uninstalling Pact deletes them. Payment mode and the kill switch save the recording before they end the helper. Results are logged in `files/calls.log`.
+
+Tested with a stand-in app call. The capture itself was tested on a real WhatsApp call over Bluetooth. Normal phone calls, Teams and Slack are not tested yet. Tell the people you call that you record; the law on this differs by place.
 
 Plan and critic notes: [modules-plan.md](modules-plan.md).
 

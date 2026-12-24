@@ -19,6 +19,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import app.pact.PactApp
+import app.pact.calls.CallWatch
 import app.pact.modules.Module
 import app.pact.util.startOfWeekMs
 import kotlinx.coroutines.delay
@@ -99,6 +100,7 @@ object KillSwitch {
             .commit()
         if (!saved) return false
         val keepAdb = BankMode.keepAdb(context)
+        if (!keepAdb) CallWatch.saveBeforeHelperEnds(context)
         runCatching {
             if (!keepAdb) {
                 Settings.Global.putInt(resolver, ADB_WIFI, 0)

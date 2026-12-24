@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pact.PactApp
+import app.pact.calls.CallWatch
 import app.pact.enforce.PactAdmin
 import app.pact.helper.Helper
 import app.pact.hotspot.Relay
@@ -366,4 +367,18 @@ fun CodeToMacContent() {
     Spacer(Modifier.height(16.dp))
     Heading("Recent")
     LogLines(ModuleLog.tail(context, CodeToMac.MODULE, 20))
+}
+
+@Composable
+fun CallsContent() {
+    val context = LocalContext.current
+    Heading("How it works")
+    Body("When a call starts, in the Phone app or any other, Pact's helper records it until it ends. You are on the left channel and the other side on the right. A notification shows while it records, with Stop and Discard. If you mute yourself in the call app, your mic is still recorded here.")
+    Spacer(Modifier.height(16.dp))
+    Heading("Recordings")
+    val files = CallWatch.folder(context).listFiles { f -> f.name.endsWith(".m4a") }.orEmpty().sortedByDescending { it.name }
+    LogLines(files.take(20).map { "${it.nameWithoutExtension} · ${it.length() / 1024} KB" })
+    Spacer(Modifier.height(16.dp))
+    Heading("Recent")
+    LogLines(ModuleLog.tail(context, CallWatch.MODULE, 20))
 }
