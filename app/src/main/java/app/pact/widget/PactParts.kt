@@ -1,22 +1,21 @@
 package app.pact.widget
 
-import app.pact.ship.AllDevicesDay
+import app.pact.ship.MacMemory
 import app.pact.ship.MacNap
 import app.pact.ship.MacReport
 import app.pact.ship.RemoteState
 import app.pact.ship.napText
-import app.pact.ship.shortDuration
 import java.time.ZoneId
 
 /** The parts of the Pact widget. A short widget keeps the remote; more height adds the rest. */
-enum class PactPart { HEADER, STATS, MEDIA, VOLUME, SCREEN, CLASSES }
+enum class PactPart { HEADER, STATS, GAUGES, MEDIA, VOLUME }
 
-/** Heights (dp) from which each set of parts fits, at the phone's larger font. */
+/** Heights (dp) from which each set of parts fits, at the phone's larger font. The stats line gives way to the gauges. */
 val PACT_STEPS: List<Pair<Float, Set<PactPart>>> = listOf(
     0f to setOf(PactPart.MEDIA, PactPart.VOLUME),
     142f to setOf(PactPart.HEADER, PactPart.MEDIA, PactPart.VOLUME),
-    196f to setOf(PactPart.HEADER, PactPart.MEDIA, PactPart.VOLUME, PactPart.SCREEN),
-    250f to PactPart.entries.toSet(),
+    172f to setOf(PactPart.HEADER, PactPart.STATS, PactPart.MEDIA, PactPart.VOLUME),
+    232f to setOf(PactPart.HEADER, PactPart.GAUGES, PactPart.MEDIA, PactPart.VOLUME),
 )
 
 /** The parts for a widget [heightDp] tall. */
@@ -92,8 +91,55 @@ fun macStatColumns(report: MacReport?, nowMs: Long): List<List<Piece>> {
         listOf(Piece("$label ", Piece.DIM), Piece(value, if (stale) Piece.DIM else if (level == 0) Piece.CREAM else level))
     return listOf(
         report.cpu?.let { column("CPU", "${it.percent}%" + (it.temp?.let { t -> " · $t°" } ?: ""), cpuLevel(it.percent, it.temp)) }.orEmpty(),
-        report.memory?.let { column("Memory", "${it.used * 100 / it.total}%", memoryLevel(it.pressure)) }.orEmpty(),
+        report.memory?.let { column("Memory", "${memoryPercent(it)}%", memoryLevel(it.pressure)) }.orEmpty(),
         report.disk?.let { column("Disk", diskText(it.free), diskLevel(it.free)) }.orEmpty(),
+    )
+}
+
+/** Memory in use, rounded as the Mac's menu bar rounds it. */
+fun memoryPercent(m: MacMemory): Int = Math.round(m.used * 100.0 / m.total).toInt()
+
+/**
+ * One gauge of the menu bar's System tile: a ring for a share, a thermometer for a temperature.
+ * [fraction] is how full it is drawn; [level] is 0 calm, 2 orange, 3 red; [grey] for an old reading.
+ */
+data class Gauge(
+    val value: String,
+    val title: String,
+    val detail: String,
+    val fraction: Float,
+    val level: Int,
+    val thermometer: Boolean,
+    val grey: Boolean,
+)
+
+/** CPU load, memory, CPU and GPU temperature, in the order, wording and colour steps of the Mac's System tile. */
+fun macGauges(report: MacReport?, nowMs: Long): List<Gauge> {
+    val grey = report == null || macStale(report, nowMs)
+    fun ring(percent: Int?, title: String, detail: String, level: Int) =
+        Gauge(percent?.let { "$it%" } ?: "–", title, detail, (percent ?: 0).coerceIn(0, 100) / 100f, level, false, grey)
+    fun heat(temp: Int?, title: String) = Gauge(
+        temp?.let { "$it°" } ?: "–", title, "temp",
+        // 20° to 110°, where Apple chips throttle hard.
+        temp?.let { ((it - 20) / 90f).coerceIn(0f, 1f) } ?: 0f,
+        when { temp == null -> 0; temp >= 95 -> 3; temp >= 80 -> 2; else -> 0 }, true, grey,
+    )
+    val load = report?.cpu?.percent
+    val memory = report?.memory
+    val used = memory?.let { memoryPercent(it) }
+    return listOf(
+        ring(load, "CPU", "load", when { load == null -> 0; load >= 90 -> 3; load >= 70 -> 2; else -> 0 }),
+        ring(
+            used, "Memory", memory?.let { memoryText(it.used, it.total) } ?: "–",
+            when {
+                memory?.pressure == "critical" -> 3
+                memory?.pressure == "warning" -> 2
+                (used ?: 0) >= 90 -> 3
+                else -> 0
+            },
+        ),
+        heat(report?.cpu?.temp, "CPU"),
+        heat(report?.gpu?.temp, "GPU"),
     )
 }
 
@@ -131,31 +177,4 @@ fun volumeLabel(state: RemoteState?): String = when {
     state?.volume == null -> "—"
     state.muted -> "Muted"
     else -> "${Math.round(state.volume * 100)}%"
-}
-
-/** "Mac 3h 40m · Phone 1h 20m": devices with a minute or more, busiest first. */
-fun devicesText(day: AllDevicesDay?): String {
-    if (day == null) return "Waiting for the first sync"
-    return day.devices.filter { it.seconds >= 60 }.sortedByDescending { it.seconds }
-        .joinToString(" · ") { "${it.label} ${shortDuration(it.seconds)}" }
-}
-
-/** The split bar in thousandths: Work, then Work plus Personal; the rest is Time-pass. Null with nothing sorted yet. */
-fun splitParts(day: AllDevicesDay?): Pair<Int, Int>? {
-    val classes = day?.classes ?: return null
-    val total = classes.sumOf { it.seconds }
-    if (total < 60) return null
-    val work = classes.filter { it.id == "work" }.sumOf { it.seconds }
-    val personal = classes.filter { it.id == "personal" }.sumOf { it.seconds }
-    return (work / total * 1000).toInt() to ((work + personal) / total * 1000).toInt()
-}
-
-/** One column per class, up to three: "■ Work" then its time on the next line. The square is the shade of its part of the bar. */
-fun classColumns(day: AllDevicesDay?): List<List<Piece>> = day?.classes.orEmpty().take(3).map { part ->
-    val shade = when (part.id) {
-        "work" -> Piece.CREAM
-        "personal" -> Piece.SECONDARY
-        else -> Piece.FAINT
-    }
-    listOf(Piece("■\u2009", shade), Piece(part.name + "\n", Piece.DIM), Piece(shortDuration(part.seconds), Piece.CREAM))
 }

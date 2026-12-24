@@ -19,32 +19,32 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.util.Log
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
-import app.pact.MainActivity
 import app.pact.R
-import app.pact.ship.AllDevices
 import app.pact.ship.MacNap
 import app.pact.ship.MacRemote
 import app.pact.ship.MacSleep
 import app.pact.ship.MacStatus
 import app.pact.ship.RemoteState
-import app.pact.ship.shortDuration
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
- * The Pact widget: the Mac's header and stats, a remote for what the Mac plays and its volume,
- * and today's screen time across devices. One widget that grows: at 4x2 it is the remote, taller
- * it adds the Mac and screen time. Android picks the layout for the size (Android 12+), and every
+ * The Pact widget: the Mac's header, the gauges of its menu bar's System tile (CPU load, memory,
+ * CPU and GPU temperature), and a remote for what it plays and its volume. One widget that grows:
+ * at 4x2 it is the remote, taller it adds the Mac. Android picks the layout for the size (Android 12+), and every
  * button is a real view, so taps land where they are drawn.
  *
  * Volume and media come straight from the Mac ([MacRemote]); a tap draws its result at once. The
- * picture only changes when Pact redraws it (a tap, unlock, the 5-minute loop), so anything old
- * is greyed with its time.
+ * picture only changes when Pact redraws it: every few seconds while the home screen shows
+ * ([homeShowing]), else on a tap, at unlock and every 5 minutes. Anything old is greyed with its time.
  */
 class PactWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -106,6 +106,46 @@ class PactWidget : AppWidgetProvider() {
         private const val ORANGE = 0xFFFF9F0A.toInt()
         private const val RED = 0xFFFF453A.toInt()
 
+        /** How often the numbers move while the home screen shows; the Mac samples every 3 s. */
+        private const val LIVE_MS = 5_000L
+        /** After a miss (Mac asleep, no Tailscale) or with no widget placed, wait this long. */
+        private const val LIVE_REST_MS = 60_000L
+        @Volatile private var liveDue = 0L
+        private val liveBusy = AtomicBoolean()
+
+        /** The home screen is in front and the screen is on: called about twice a second, cheap until due. */
+        fun homeShowing(context: Context) {
+            if (SystemClock.elapsedRealtime() < liveDue || !liveBusy.compareAndSet(false, true)) return
+            val app = context.applicationContext
+            Thread {
+                var rest = LIVE_REST_MS
+                try {
+                    if (MacRemote.configured && isPlaced(app)) {
+                        val before = pictured(app)
+                        if (MacRemote.live(app)) {
+                            rest = LIVE_MS
+                            if (pictured(app) != before) {
+                                updateAll(app)
+                                MacWidget.updateAll(app)
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.i("PactWidget", "live: ${e.message}")
+                } finally {
+                    liveDue = SystemClock.elapsedRealtime() + rest
+                    liveBusy.set(false)
+                }
+            }.start()
+        }
+
+        /** What the Mac's part of the widget says now, to redraw only when it changes. */
+        private fun pictured(context: Context): Any {
+            val now = System.currentTimeMillis()
+            val report = MacStatus.cached(context)
+            return listOf(macHeader(report, now, nap = MacSleep.showing(context, now)), macGauges(report, now), report?.disk?.let { diskText(it.free) })
+        }
+
         /** Redraws whenever the remote changes, from whichever thread it answered on. */
         private fun hook() {
             if (MacRemote.onChange == null) MacRemote.onChange = { c ->
@@ -141,7 +181,7 @@ class PactWidget : AppWidgetProvider() {
             val views = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // Android picks the largest layout that fits the widget, as the user resizes it.
                 val sized = PACT_STEPS.associate { (height, parts) -> SizeF(200f, height.coerceAtLeast(1f)) to build(context, data, parts) }
-                RemoteViews(sized + (SizeF(200f, ROOMY_DP) to build(context, data, PactPart.entries.toSet(), roomy = true)))
+                RemoteViews(sized + (SizeF(200f, ROOMY_DP) to build(context, data, PACT_STEPS.last().second, roomy = true)))
             } else {
                 val height = manager.getAppWidgetOptions(id)?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
                 build(context, data, pactParts(if (height > 0) height.toFloat() else 180f))
@@ -156,9 +196,9 @@ class PactWidget : AppWidgetProvider() {
             val remote: RemoteState?,
             val unreachable: Boolean,
             val nap: MacNap?,
+            val gauges: List<Pair<Gauge, Bitmap>>,
             val cover: Bitmap,
             val accent: Int,
-            val day: app.pact.ship.AllDevicesDay?,
             val density: Float,
         ) {
             companion object {
@@ -168,15 +208,16 @@ class PactWidget : AppWidgetProvider() {
                     val density = context.resources.displayMetrics.density
                     val art = if (remote?.now != null) MacRemote.cover(context) else null
                     val (cover, accent) = coverPicture(art, remote, (62 * density).toInt(), density)
+                    val report = MacStatus.cached(context)
                     return Data(
                         now = now,
-                        report = MacStatus.cached(context),
+                        report = report,
+                        gauges = macGauges(report, now).map { it to gaugePicture(it, density) },
                         remote = remote,
                         unreachable = MacRemote.unreachable(context, now),
                         nap = MacSleep.showing(context, now),
                         cover = cover,
                         accent = accent,
-                        day = runCatching { AllDevices.live(context) }.getOrNull(),
                         density = density,
                     )
                 }
@@ -184,7 +225,7 @@ class PactWidget : AppWidgetProvider() {
         }
 
         /** From this height the cover and title grow into the room. */
-        private const val ROOMY_DP = 300f
+        private const val ROOMY_DP = 290f
 
         private fun build(context: Context, d: Data, parts: Set<PactPart>, roomy: Boolean = false): RemoteViews {
             val v = RemoteViews(context.packageName, R.layout.widget_pact)
@@ -192,23 +233,31 @@ class PactWidget : AppWidgetProvider() {
             show(R.id.pact_header, PactPart.HEADER in parts)
             show(R.id.pact_sleep, PactPart.HEADER in parts && MacRemote.configured)
             show(R.id.pact_stats, PactPart.STATS in parts)
-            show(R.id.pact_screen, PactPart.SCREEN in parts)
-            show(R.id.pact_classes, PactPart.CLASSES in parts)
+            show(R.id.pact_gauges, PactPart.GAUGES in parts)
             show(R.id.pact_gap_top, PactPart.HEADER in parts)
-            show(R.id.pact_gap_bottom, PactPart.SCREEN in parts)
+            show(R.id.pact_gap_bottom, PactPart.GAUGES in parts)
 
             // The Mac.
             v.setContentDescription(R.id.pact_header, macShortName(d.report?.name) + ", tap to refresh")
             val header = macHeader(d.report, d.now, nap = d.nap)
             show(R.id.pact_wifi, header.wifi)
             v.setInt(R.id.pact_wifi, "setImageAlpha", 160)
-            v.setTextViewText(R.id.pact_net, spans(header.net))
+            // The stats line has the free disk; with the gauges it moves up beside the network.
+            val disk = d.report?.disk?.takeIf { PactPart.GAUGES in parts && header.percent != null }
+            val free = disk?.let { listOf(Piece(" · ${diskText(it.free)}", diskLevel(it.free).takeIf { l -> l > 0 } ?: Piece.DIM)) }.orEmpty()
+            v.setTextViewText(R.id.pact_net, spans(header.net + free))
             v.setTextViewText(R.id.pact_battery, spans(header.battery))
             show(R.id.pact_battery, header.percent != null)
             show(R.id.pact_battery_icon, header.percent != null)
             header.percent?.let { v.setImageViewBitmap(R.id.pact_battery_icon, batteryIcon(it, colour(header.batteryTone), header.charging, d.density)) }
             val stats = macStatColumns(d.report, d.now)
             listOf(R.id.pact_cpu, R.id.pact_memory, R.id.pact_disk).forEachIndexed { i, view -> v.setTextViewText(view, spans(stats[i])) }
+
+            if (PactPart.GAUGES in parts) d.gauges.forEachIndexed { i, (gauge, picture) ->
+                v.setImageViewBitmap(GAUGE_PICTURES[i], picture)
+                v.setTextViewText(GAUGE_LABELS[i], spans(listOf(Piece(gauge.title + "\n", if (gauge.grey) Piece.DIM else Piece.CREAM), Piece(gauge.detail, Piece.DIM))))
+                v.setContentDescription(GAUGE_PICTURES[i], "${gauge.title} ${gauge.detail} ${gauge.value}")
+            }
 
             v.setInt(R.id.pact_sleep_icon, "setColorFilter", if (d.nap != null) BLUE else CREAM)
             v.setInt(R.id.pact_sleep_icon, "setImageAlpha", if (d.nap != null) 255 else 160)
@@ -255,19 +304,6 @@ class PactWidget : AppWidgetProvider() {
             }
             v.setContentDescription(R.id.pact_mute, if (muted) "Unmute, volume ${volumeLabel(remote)}" else "Mute, volume ${volumeLabel(remote)}")
 
-            // Screen time today.
-            val day = d.day
-            v.setTextViewText(R.id.pact_total, if (day == null) "—" else shortDuration(day.totalSeconds))
-            v.setTextViewText(R.id.pact_devices, devicesText(day))
-            val split = splitParts(day)
-            show(R.id.pact_split, split != null)
-            if (split != null) v.setProgressBar(R.id.pact_split, 1000, split.first, false)
-            if (split != null) v.setInt(R.id.pact_split, "setSecondaryProgress", split.second)
-            val columns = classColumns(day)
-            listOf(R.id.pact_class_0, R.id.pact_class_1, R.id.pact_class_2).forEachIndexed { i, view ->
-                v.setTextViewText(view, columns.getOrNull(i)?.let { spans(it) } ?: "")
-            }
-
             // Taps.
             for (action in ACTIONS) {
                 val target = when (action) {
@@ -282,19 +318,13 @@ class PactWidget : AppWidgetProvider() {
                 v.setOnClickPendingIntent(target, broadcast(context, action))
             }
             v.setOnClickPendingIntent(R.id.pact_header, broadcast(context, "refresh"))
+            v.setOnClickPendingIntent(R.id.pact_gauges, broadcast(context, "refresh"))
             v.setOnClickPendingIntent(
                 R.id.pact_sleep,
                 PendingIntent.getActivity(
                     context, 41, Intent(context, MacSleepActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
-            )
-            val open = Intent(context, MainActivity::class.java)
-                .putExtra(ScreenWidget.EXTRA_OPEN, ScreenWidget.OPEN_SCREEN_TIME)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            v.setOnClickPendingIntent(
-                R.id.pact_screen,
-                PendingIntent.getActivity(context, 40, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
             )
             return v
         }
@@ -366,6 +396,62 @@ class PactWidget : AppWidgetProvider() {
             canvas.drawRoundRect(rect, radius, radius, paint)
             drawGlyph(canvas, seed.trim().take(1).uppercase(), size, 0xE6FFFFFF.toInt())
             return out to Color.HSVToColor(floatArrayOf(hue, 0.35f, 0.92f))
+        }
+
+        private val GAUGE_PICTURES = listOf(R.id.pact_gauge_0, R.id.pact_gauge_1, R.id.pact_gauge_2, R.id.pact_gauge_3)
+        private val GAUGE_LABELS = listOf(R.id.pact_gauge_label_0, R.id.pact_gauge_label_1, R.id.pact_gauge_label_2, R.id.pact_gauge_label_3)
+
+        /** One gauge, 64 x 46 dp: the ring with its value inside, or the thermometer with its value beside it. */
+        private fun gaugePicture(g: Gauge, density: Float): Bitmap {
+            val w = 64 * density
+            val h = 46 * density
+            val out = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+            val c = Canvas(out)
+            val fill = if (g.grey) GREY else if (g.level == 0) CREAM else colour(g.level)
+            val track = 0x1FF4EFE6
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (g.grey) DIM else CREAM
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                fontFeatureSettings = "tnum"
+                textSize = (if (g.thermometer) 16f else 13f) * density
+            }
+            fun baseline(y: Float) = y - (text.ascent() + text.descent()) / 2
+            if (!g.thermometer) {
+                val stroke = 4.5f * density
+                val r = h / 2 - stroke / 2 - density / 2
+                val ring = RectF(w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = stroke
+                paint.color = track
+                c.drawOval(ring, paint)
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.color = fill
+                if (g.fraction > 0f) c.drawArc(ring, -90f, 360f * g.fraction, false, paint)
+                text.textAlign = Paint.Align.CENTER
+                c.drawText(g.value, w / 2, baseline(h / 2), text)
+                return out
+            }
+            val bulb = 7.5f * density
+            val tube = 4f * density
+            val gap = 6 * density
+            // The bulb and the value sit centred together.
+            val cx = (w - (2 * bulb + gap + text.measureText(g.value))) / 2 + bulb
+            val top = density
+            val cy = h - bulb - density
+            paint.color = track
+            // One shape, so the see-through tube and bulb don't add up where they meet.
+            val glass = android.graphics.Path().apply { addRoundRect(RectF(cx - tube, top, cx + tube, cy), tube, tube, android.graphics.Path.Direction.CW) }
+            glass.op(android.graphics.Path().apply { addCircle(cx, cy, bulb, android.graphics.Path.Direction.CW) }, android.graphics.Path.Op.UNION)
+            c.drawPath(glass, paint)
+            paint.color = fill
+            c.drawCircle(cx, cy, bulb - 2.4f * density, paint)
+            val inner = tube - 1.9f * density
+            val highest = top + 2 * density
+            val level = (cy - bulb) - (cy - bulb - highest) * g.fraction
+            c.drawRoundRect(RectF(cx - inner, level, cx + inner, cy), inner, inner, paint)
+            c.drawText(g.value, cx + bulb + gap, baseline(h / 2), text)
+            return out
         }
 
         /** A small battery: outline, a fill as full as the battery in its colour, and a bolt while charging. */

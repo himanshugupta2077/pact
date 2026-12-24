@@ -112,6 +112,25 @@ object MacRemote {
     /** Asks and waits: for the background loop and unlock, already off the main thread. */
     fun refreshNow(context: Context): Boolean = call(context.applicationContext, null, taps.get())
 
+    /**
+     * Only the Mac's status (battery, network, CPU, memory, temperatures, disk), for the live
+     * gauges. A miss says nothing about the remote, so it does not grey the controls. Blocking.
+     */
+    fun live(context: Context): Boolean = runCatching {
+        val conn = open(context, "?only=mac") ?: return false
+        val text = try {
+            conn.connectTimeout = 1_500
+            conn.readTimeout = 3_000
+            if (conn.responseCode !in 200..299) return false
+            conn.inputStream.bufferedReader().readText()
+        } finally {
+            conn.disconnect()
+        }
+        val mac = JSONObject(text).optJSONObject("mac") ?: return false
+        MacStatus.store(context, mac.toString())
+        true
+    }.getOrDefault(false)
+
     /** A tap: "down", "up", "mute", "playpause", "next" or "prev". Draws its result at once, then sends it. */
     fun tap(context: Context, action: String) {
         val app = context.applicationContext

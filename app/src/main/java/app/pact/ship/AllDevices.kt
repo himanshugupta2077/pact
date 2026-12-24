@@ -93,7 +93,6 @@ object AllDevices {
             .putLong(KEY_AT, System.currentTimeMillis())
             .apply()
         ScreenWidget.updateAll(context)
-        app.pact.widget.PactWidget.updateAll(context)
         return true
     }
 

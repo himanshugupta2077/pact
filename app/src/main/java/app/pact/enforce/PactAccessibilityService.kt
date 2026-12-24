@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import app.pact.PactApp
 import app.pact.data.FocusStore
 import app.pact.modules.Module
+import app.pact.widget.PactWidget
 
 class PactAccessibilityService : AccessibilityService() {
 
@@ -173,6 +174,7 @@ class PactAccessibilityService : AccessibilityService() {
             pill.hide()
             return
         }
+        if (top != null && top == app.installed.launcherPackage()) PactWidget.homeShowing(this)
         if (top == SETTINGS && app.modules.isOn(Module.PROTECTION) && guardSettings(app)) return
 
         val popups = noteForeground(app)

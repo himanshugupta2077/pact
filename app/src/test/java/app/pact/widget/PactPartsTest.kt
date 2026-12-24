@@ -1,7 +1,6 @@
 package app.pact.widget
 
 import app.pact.ship.MacNap
-import app.pact.ship.AllDevicesDay
 import app.pact.ship.MacRemote
 import app.pact.ship.MacStatus
 import app.pact.ship.steppedVolume
@@ -47,10 +46,10 @@ class PactPartsTest {
     @Test
     fun partsGrowWithHeight() {
         assertEquals(setOf(PactPart.MEDIA, PactPart.VOLUME), pactParts(120f))
-        assertTrue(PactPart.HEADER in pactParts(160f) && PactPart.SCREEN !in pactParts(160f))
-        assertTrue(PactPart.SCREEN in pactParts(200f) && PactPart.STATS !in pactParts(200f))
-        assertEquals(PactPart.entries.toSet(), pactParts(260f))
-        assertTrue(PactPart.CLASSES !in pactParts(241f))
+        assertTrue(PactPart.HEADER in pactParts(160f) && PactPart.STATS !in pactParts(160f))
+        assertTrue(PactPart.STATS in pactParts(200f) && PactPart.GAUGES !in pactParts(200f))
+        // His 4x3 widget is 241 dp tall; the gauges replace the stats line.
+        assertTrue(PactPart.GAUGES in pactParts(241f) && PactPart.STATS !in pactParts(241f))
     }
 
     @Test
@@ -105,24 +104,23 @@ class PactPartsTest {
     }
 
     @Test
-    fun screenTimeSplitAndLines() {
-        val day = AllDevicesDay(
-            day = "2026-12-20", totalSeconds = 6.0 * 3600,
-            classes = listOf(
-                AllDevicesDay.Part("work", "Work", 3.0 * 3600),
-                AllDevicesDay.Part("personal", "Personal", 2.0 * 3600),
-                AllDevicesDay.Part("time-pass", "Time-pass", 1.0 * 3600),
-            ),
-            devices = listOf(
-                AllDevicesDay.Device("Phone", 3600.0, null),
-                AllDevicesDay.Device("Mac", 5.0 * 3600, null),
-                AllDevicesDay.Device("Tablet", 20.0, null),
-            ),
-            top = emptyList(), timePassSeconds = null, timePassLimitSeconds = 0.0, week = emptyList(), fetchedAtMs = 0L,
+    fun gaugesReadLikeTheMacsSystemTile() {
+        val at = Instant.parse("2026-12-20T13:31:30Z").toEpochMilli()
+        fun sent(cpu: Int, used: Long, pressure: String, cpuTemp: Int, gpu: String) = MacStatus.parse(
+            """{"schema":1,"published_at":"2026-12-20T13:31:30Z","cpu":{"percent":$cpu,"temp":$cpuTemp},$gpu
+                "memory":{"used":$used,"total":34359738368,"pressure":"$pressure"}}""", 0L,
         )
-        assertEquals(500 to 833, splitParts(day))
-        assertEquals("Mac 5h · Phone 1h", devicesText(day))
-        assertEquals(listOf("■\u2009Work\n3h", "■\u2009Personal\n2h", "■\u2009Time-pass\n1h"), classColumns(day).map { col -> col.joinToString("") { it.text } })
-        assertNull(splitParts(null))
+        val calm = macGauges(sent(12, 26_285_199_852, "normal", 26, """"gpu":{"temp":27},"""), at + 1_000)
+        // 76.5% rounds up, as on the Mac.
+        assertEquals(listOf("12%", "77%", "26°", "27°"), calm.map { it.value })
+        assertEquals(listOf("CPU load", "Memory 24 of 32 GB", "CPU temp", "GPU temp"), calm.map { "${it.title} ${it.detail}" })
+        assertTrue(calm.all { it.level == 0 && !it.grey })
+        val hot = macGauges(sent(91, 26_285_199_852, "warning", 96, """"gpu":{"temp":82},"""), at + 1_000)
+        assertEquals(listOf(3, 2, 3, 2), hot.map { it.level })
+        // A toolkit that doesn't send the GPU yet, and an old reading.
+        val old = macGauges(sent(12, 26_285_199_852, "normal", 26, ""), at + MAC_STALE_MS + 1)
+        assertEquals("–", old.last().value)
+        assertTrue(old.all { it.grey })
+        assertEquals(listOf("–", "–", "–", "–"), macGauges(null, at).map { it.value })
     }
 }

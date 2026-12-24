@@ -28,6 +28,8 @@ data class MacMemory(val used: Long, val total: Long, val pressure: String)
 
 data class MacCpu(val percent: Int, val temp: Int?)
 
+data class MacGpu(val temp: Int)
+
 data class MacDisk(val free: Long, val total: Long)
 
 /** What the Mac last sent: each part is null when the Mac could not read it. */
@@ -40,6 +42,7 @@ data class MacReport(
     val network: MacNetwork?,
     val memory: MacMemory?,
     val cpu: MacCpu?,
+    val gpu: MacGpu?,
     val disk: MacDisk?,
     val fetchedAtMs: Long,
 )
@@ -148,6 +151,7 @@ object MacStatus {
             network = network,
             memory = memory,
             cpu = cpu,
+            gpu = root.optJSONObject("gpu")?.let { g -> int(g, "temp")?.let { MacGpu(it) } },
             disk = disk,
             fetchedAtMs = fetchedAtMs,
         )
