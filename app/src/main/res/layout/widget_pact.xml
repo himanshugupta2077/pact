@@ -27,56 +27,68 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <!-- The Mac: name on the left; internet and battery on the right, or when it was last heard. -->
+            <!-- The Mac: a chip for the network (or when it was last heard) and one for the battery. -->
             <LinearLayout
                 android:id="@+id/pact_header"
                 android:layout_width="match_parent"
-                android:layout_height="22dp"
+                android:layout_height="26dp"
                 android:layout_marginEnd="4dp"
                 android:background="@drawable/widget_tap"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <ImageView
-                    android:id="@+id/pact_wifi"
-                    android:layout_width="15dp"
-                    android:layout_height="15dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/widget_ic_wifi" />
-
-                <!-- Status dot and network name; shortens first, so the battery always shows. -->
-                <TextView
-                    android:id="@+id/pact_net"
+                <!-- The network name shortens first, so the battery always shows. -->
+                <FrameLayout
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textColor="#99F4EFE6"
-                    android:textSize="12sp" />
+                    android:layout_height="match_parent"
+                    android:layout_weight="1">
 
-                <ImageView
-                    android:id="@+id/pact_battery_icon"
-                    android:layout_width="24dp"
-                    android:layout_height="12dp"
-                    android:layout_marginStart="10dp"
-                    android:importantForAccessibility="no"
-                    android:scaleType="fitCenter" />
+                    <TextView
+                        android:id="@+id/pact_net"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/widget_chip"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:maxLines="1"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:textColor="#99F4EFE6"
+                        android:textSize="12sp" />
+                </FrameLayout>
 
-                <TextView
-                    android:id="@+id/pact_battery"
+                <LinearLayout
+                    android:id="@+id/pact_battery_chip"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:fontFeatureSettings="tnum"
-                    android:maxLines="1"
-                    android:textColor="#FFF4EFE6"
-                    android:textSize="12sp" />
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/widget_chip"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp">
+
+                    <ImageView
+                        android:id="@+id/pact_battery_icon"
+                        android:layout_width="24dp"
+                        android:layout_height="12dp"
+                        android:importantForAccessibility="no"
+                        android:scaleType="fitCenter" />
+
+                    <TextView
+                        android:id="@+id/pact_battery"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:fontFeatureSettings="tnum"
+                        android:maxLines="1"
+                        android:textColor="#FFF4EFE6"
+                        android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
 
-            <!-- CPU on the left, memory in the middle, disk on the right. -->
+            <!-- CPU on the left, memory in the middle, GPU on the right. -->
             <LinearLayout
                 android:id="@+id/pact_stats"
                 android:layout_width="match_parent"
@@ -109,7 +121,7 @@
                     android:textSize="11sp" />
 
                 <TextView
-                    android:id="@+id/pact_disk"
+                    android:id="@+id/pact_gpu"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"

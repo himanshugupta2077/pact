@@ -13,9 +13,9 @@ enum class PactPart { HEADER, STATS, GAUGES, MEDIA, VOLUME }
 /** Heights (dp) from which each set of parts fits, at the phone's larger font. The stats line gives way to the gauges. */
 val PACT_STEPS: List<Pair<Float, Set<PactPart>>> = listOf(
     0f to setOf(PactPart.MEDIA, PactPart.VOLUME),
-    142f to setOf(PactPart.HEADER, PactPart.MEDIA, PactPart.VOLUME),
-    172f to setOf(PactPart.HEADER, PactPart.STATS, PactPart.MEDIA, PactPart.VOLUME),
-    232f to setOf(PactPart.HEADER, PactPart.GAUGES, PactPart.MEDIA, PactPart.VOLUME),
+    148f to setOf(PactPart.HEADER, PactPart.MEDIA, PactPart.VOLUME),
+    176f to setOf(PactPart.HEADER, PactPart.STATS, PactPart.MEDIA, PactPart.VOLUME),
+    236f to setOf(PactPart.HEADER, PactPart.GAUGES, PactPart.MEDIA, PactPart.VOLUME),
 )
 
 /** The parts for a widget [heightDp] tall. */
@@ -42,12 +42,10 @@ data class MediaText(val title: String, val under: List<Piece>, val grey: Boolea
 const val REMOTE_OLD_MS = 2 * 60_000L
 
 /**
- * The header: the network (status dot and name, or when the Mac was last heard), whether to show
- * the Wi-Fi icon, and the battery as a percentage with the level and charging for its icon.
+ * The header's two chips: the network (status dot and name, or when the Mac was last heard), and the battery as a percentage with the level and charging for its icon.
  */
 data class MacHeader(
     val net: List<Piece>,
-    val wifi: Boolean = false,
     val battery: List<Piece> = emptyList(),
     val percent: Int? = null,
     val batteryTone: Int = Piece.CREAM,
@@ -62,18 +60,16 @@ fun macHeader(report: MacReport?, nowMs: Long, zone: ZoneId = ZoneId.systemDefau
         return MacHeader(listOf(Piece(if (report.sleeping) "asleep since $clock" else "last heard $clock", 1)))
     }
     val net = ArrayList<Piece>()
-    var wifi = false
     report.network?.let { n ->
         val level = networkLevel(n)
-        wifi = n.kind == "wifi" || n.kind == "hotspot"
         net += Piece("● ", if (level == 3) 3 else if (level == 1) 1 else Piece.GREEN)
         val name = if (n.kind == "hotspot") "Hotspot" else networkName(n)
         net += Piece(if (n.online) name else "Offline", if (level == 3) 3 else Piece.SECONDARY)
     }
-    val b = report.battery ?: return MacHeader(net, wifi)
+    val b = report.battery ?: return MacHeader(net)
     val level = batteryLevel(b)
     val tone = if (level == 0) Piece.CREAM else level
-    return MacHeader(net, wifi, listOf(Piece("${b.percent}%", tone)), b.percent, tone, charging = b.state == "charging")
+    return MacHeader(net, listOf(Piece("${b.percent}%", tone)), b.percent, tone, charging = b.state == "charging")
 }
 
 /** "MacBook Air" from "Himanshu’s MacBook Air": the owner's name adds nothing on his own phone. */
@@ -83,7 +79,7 @@ fun macShortName(name: String?): String {
     return short.ifEmpty { full }
 }
 
-/** CPU, memory and disk, one column each ("CPU 12% · 48°"), values coloured as in the Mac widget; empty for a missing one. */
+/** CPU, memory and GPU, one column each ("CPU 12% · 48°"), values coloured as in the Mac widget; empty for a missing one. */
 fun macStatColumns(report: MacReport?, nowMs: Long): List<List<Piece>> {
     if (report?.publishedAtMs == null) return listOf(emptyList(), emptyList(), emptyList())
     val stale = macStale(report, nowMs)
@@ -92,7 +88,7 @@ fun macStatColumns(report: MacReport?, nowMs: Long): List<List<Piece>> {
     return listOf(
         report.cpu?.let { column("CPU", "${it.percent}%" + (it.temp?.let { t -> " · $t°" } ?: ""), cpuLevel(it.percent, it.temp)) }.orEmpty(),
         report.memory?.let { column("Memory", "${memoryPercent(it)}%", memoryLevel(it.pressure)) }.orEmpty(),
-        report.disk?.let { column("Disk", diskText(it.free), diskLevel(it.free)) }.orEmpty(),
+        report.gpu?.let { column("GPU", "${it.temp}°", cpuLevel(0, it.temp)) }.orEmpty(),
     )
 }
 

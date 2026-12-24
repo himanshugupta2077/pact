@@ -110,6 +110,7 @@ class PactWidget : AppWidgetProvider() {
         private const val LIVE_MS = 5_000L
         /** After a miss (Mac asleep, no Tailscale) or with no widget placed, wait this long. */
         private const val LIVE_REST_MS = 60_000L
+        private const val MEDIA_LIVE_MS = 90_000L
         @Volatile private var liveDue = 0L
         private val liveBusy = AtomicBoolean()
 
@@ -122,7 +123,12 @@ class PactWidget : AppWidgetProvider() {
                 try {
                     if (MacRemote.configured && isPlaced(app)) {
                         val before = pictured(app)
-                        if (MacRemote.live(app)) {
+                        val media = MacRemote.cached(app)?.fetchedAtMs ?: 0L
+                        // These redraws would grey the player once it is 2 minutes old, so it is asked for just before.
+                        if (System.currentTimeMillis() - media > MEDIA_LIVE_MS) {
+                            hook()
+                            if (MacRemote.refreshNow(app)) rest = LIVE_MS
+                        } else if (MacRemote.live(app)) {
                             rest = LIVE_MS
                             if (pictured(app) != before) {
                                 updateAll(app)
@@ -143,7 +149,7 @@ class PactWidget : AppWidgetProvider() {
         private fun pictured(context: Context): Any {
             val now = System.currentTimeMillis()
             val report = MacStatus.cached(context)
-            return listOf(macHeader(report, now, nap = MacSleep.showing(context, now)), macGauges(report, now), report?.disk?.let { diskText(it.free) })
+            return listOf(macHeader(report, now, nap = MacSleep.showing(context, now)), macGauges(report, now))
         }
 
         /** Redraws whenever the remote changes, from whichever thread it answered on. */
@@ -240,18 +246,12 @@ class PactWidget : AppWidgetProvider() {
             // The Mac.
             v.setContentDescription(R.id.pact_header, macShortName(d.report?.name) + ", tap to refresh")
             val header = macHeader(d.report, d.now, nap = d.nap)
-            show(R.id.pact_wifi, header.wifi)
-            v.setInt(R.id.pact_wifi, "setImageAlpha", 160)
-            // The stats line has the free disk; with the gauges it moves up beside the network.
-            val disk = d.report?.disk?.takeIf { PactPart.GAUGES in parts && header.percent != null }
-            val free = disk?.let { listOf(Piece(" · ${diskText(it.free)}", diskLevel(it.free).takeIf { l -> l > 0 } ?: Piece.DIM)) }.orEmpty()
-            v.setTextViewText(R.id.pact_net, spans(header.net + free))
+            v.setTextViewText(R.id.pact_net, spans(header.net))
             v.setTextViewText(R.id.pact_battery, spans(header.battery))
-            show(R.id.pact_battery, header.percent != null)
-            show(R.id.pact_battery_icon, header.percent != null)
+            show(R.id.pact_battery_chip, header.percent != null)
             header.percent?.let { v.setImageViewBitmap(R.id.pact_battery_icon, batteryIcon(it, colour(header.batteryTone), header.charging, d.density)) }
             val stats = macStatColumns(d.report, d.now)
-            listOf(R.id.pact_cpu, R.id.pact_memory, R.id.pact_disk).forEachIndexed { i, view -> v.setTextViewText(view, spans(stats[i])) }
+            listOf(R.id.pact_cpu, R.id.pact_memory, R.id.pact_gpu).forEachIndexed { i, view -> v.setTextViewText(view, spans(stats[i])) }
 
             if (PactPart.GAUGES in parts) d.gauges.forEachIndexed { i, (gauge, picture) ->
                 v.setImageViewBitmap(GAUGE_PICTURES[i], picture)
@@ -407,7 +407,8 @@ class PactWidget : AppWidgetProvider() {
             val h = 46 * density
             val out = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
             val c = Canvas(out)
-            val fill = if (g.grey) GREY else if (g.level == 0) CREAM else colour(g.level)
+            // The menu bar's colours: blue while calm, then orange and red.
+            val fill = if (g.grey) GREY else if (g.level == 0) BLUE else colour(g.level)
             val track = 0x1FF4EFE6
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
