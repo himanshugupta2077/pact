@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pact.PactApp
+import app.pact.calls.CallBook
+import app.pact.calls.CallCategory
 import app.pact.calls.CallWatch
 import app.pact.enforce.PactAdmin
 import app.pact.helper.Helper
@@ -374,7 +377,28 @@ fun CallsContent() {
     val context = LocalContext.current
     Heading("How it works")
     Body("When a call starts, in the Phone app or any other, Pact's helper records it until it ends. You are on the left channel and the other side on the right. A notification shows while it records, with Stop and Discard. If you mute yourself in the call app, your mic is still recorded here.")
+    Body("Each recording is copied to the Mac, sorted into Work, Family, Friends or Other, and transcribed there. The phone keeps its copy.")
     Spacer(Modifier.height(16.dp))
+    var changes by remember { mutableIntStateOf(0) }
+    val unsorted = remember(changes) {
+        CallBook.all(context).filter { it.category.isEmpty() && it.who.isNotEmpty() }.distinctBy { CallBook.keys(it.who, it.number).first() }
+    }
+    if (unsorted.isNotEmpty()) {
+        Heading("Who is this?")
+        Body("Their calls so far and from now on go in that folder.")
+        for (call in unsorted.take(20)) {
+            Text(call.who, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (category in CallCategory.entries) {
+                    TextButton(onClick = {
+                        CallWatch.answered(context, call.stamp, category)
+                        changes++
+                    }) { Text(category.label) }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
     Heading("Recordings")
     val files = CallWatch.folder(context).listFiles { f -> f.name.endsWith(".m4a") }.orEmpty().sortedByDescending { it.name }
     LogLines(files.take(20).map { "${it.nameWithoutExtension} · ${it.length() / 1024} KB" })

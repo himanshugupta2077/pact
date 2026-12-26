@@ -1,0 +1,180 @@
+package app.pact.calls
+
+import android.content.Context
+import app.pact.BuildConfig
+import app.pact.helper.Helper
+import app.pact.helper.M4a
+import app.pact.macalert.MacAlert
+import app.pact.util.ModuleLog
+import org.json.JSONObject
+import java.io.File
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Copies finished recordings to the Mac over Tailscale, in pieces so a dropped connection carries
+ * on where it was. The Mac files and transcribes them. The phone keeps its copy. Same address and
+ * token as the Instagram alerts, but its own thread, so an alert never waits behind a call.
+ */
+object CallSender {
+    /** The Mac's listener takes at most 64 KB a request. */
+    private const val PIECE = 48 * 1_024
+    private val worker = Executors.newSingleThreadExecutor()
+    private val queued = AtomicBoolean()
+
+    /** Sends whatever the Mac doesn't have yet. After each call, after a category is picked, and every 5 minutes. */
+    fun kick(context: Context) {
+        if (BuildConfig.MAC_ALERT_URL.isBlank() || !queued.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        worker.execute {
+            queued.set(false)
+            runCatching { sendAll(app) }.onFailure { ModuleLog.log(app, CallWatch.MODULE, "not copied: ${it.message ?: it.javaClass.simpleName}") }
+        }
+    }
+
+    /** Works out who the call was with, asks which folder they belong in if that is new, then sends it. */
+    fun afterCall(context: Context, stamp: String, ask: Boolean) {
+        val app = context.applicationContext
+        worker.execute {
+            // The phone app writes its log a moment after the call.
+            Thread.sleep(4_000)
+            runCatching {
+                val file = files(app).firstOrNull { it.name.startsWith(stamp) } ?: return@runCatching
+                val call = identify(app, stamp, file)
+                ModuleLog.log(app, CallWatch.MODULE, "$stamp: caller ${if (call.who.isEmpty()) "not known" else "known"}, ${call.category.ifEmpty { "not sorted" }}")
+                val keys = CallBook.keys(call.who, call.number)
+                val before = CallBook.all(app).any { it.asked && CallBook.keys(it.who, it.number).any(keys::contains) }
+                if (ask && call.category.isEmpty() && keys.isNotEmpty() && !before) {
+                    CallBook.update(app, stamp) { it.copy(asked = true) }
+                    CallWatch.ask(app, call)
+                }
+            }
+        }
+        kick(app)
+    }
+
+    fun waiting(context: Context): Int = files(context).count { file ->
+        CallBook.stampOf(file.name)?.let { stamp -> CallBook.get(context, stamp).let { !it.sent && !skipped(it, file) } } == true
+    }
+
+    private fun files(context: Context) =
+        CallWatch.folder(context).listFiles { f -> f.name.endsWith(".m4a") }.orEmpty().sortedBy { it.name }
+
+    /** One call can have left two files, so what is skipped is a file. */
+    private fun skipped(call: CallBook.Call, file: File) = call.skip == file.name
+
+    private fun sendAll(context: Context) {
+        val token = MacAlert.token(context) ?: return
+        for (file in files(context)) {
+            if (CallWatch.recording) return
+            val stamp = CallBook.stampOf(file.name) ?: continue
+            var call = CallBook.get(context, stamp)
+            // The helper was off when this one was looked up.
+            if (call.sent && call.app == "Phone" && call.number.isEmpty() && !call.lookedUp && Helper.isRunning(context)) {
+                val found = identify(context, stamp, file)
+                call = CallBook.update(context, stamp) { it.copy(lookedUp = true, told = it.told && found.who == call.who && found.category == call.category) }
+            }
+            if (call.sent && call.told || skipped(call, file)) continue
+            // The Mac is asleep or away: everything waits for the next round.
+            runCatching { request(token, "GET", "id=${enc(file.nameWithoutExtension)}") }.getOrNull() ?: return
+            if (!call.sent) send(context, token, file, stamp) else tell(context, token, file, stamp)
+        }
+    }
+
+    private fun send(context: Context, token: String, file: File, stamp: String) {
+        // Kept until the Mac has it all: made again it would differ by its date, and start from zero.
+        val clean = File(context.cacheDir, "to-send-${file.name}")
+        try {
+            if (!clean.exists()) M4a.clean(file, clean)
+        } catch (e: M4a.NoIndex) {
+            CallBook.update(context, stamp) { it.copy(skip = file.name) }
+            return ModuleLog.log(context, CallWatch.MODULE, "$stamp: ${file.name.drop(20)} was never finished, not copied")
+        }
+        val call = identify(context, stamp, file)
+        val id = "id=${enc(file.nameWithoutExtension)}"
+        val digest = MessageDigest.getInstance("SHA-256").digest(clean.readBytes()).joinToString("") { "%02x".format(it) }
+        var answer = request(token, "GET", id)
+        RandomAccessFile(clean, "r").use { audio ->
+            var restarts = 0
+            while (answer != "stored") {
+                val have = answer.removePrefix("have ").toLongOrNull() ?: error("the Mac answered $answer")
+                if (CallWatch.recording) return
+                answer = if (have < audio.length()) {
+                    audio.seek(have)
+                    val piece = ByteArray(minOf(PIECE.toLong(), audio.length() - have).toInt()).also { audio.readFully(it) }
+                    request(token, "POST", "$id&offset=$have", piece)
+                } else {
+                    // "have 0" after this means the Mac's copy did not match.
+                    if (restarts++ == 2) {
+                        clean.delete()
+                        error("the copy on the Mac keeps coming out different")
+                    }
+                    request(token, "POST", "$id&sha256=$digest", about(call))
+                }
+            }
+        }
+        CallBook.update(context, stamp) { it.copy(sent = true, told = it.category == call.category) }
+        ModuleLog.log(context, CallWatch.MODULE, "$stamp copied to the Mac")
+        clean.delete()
+    }
+
+    private fun tell(context: Context, token: String, file: File, stamp: String) {
+        val call = CallBook.get(context, stamp)
+        request(token, "POST", "id=${enc(file.nameWithoutExtension)}&about=1", about(call))
+        CallBook.update(context, stamp) { it.copy(told = it.category == call.category) }
+    }
+
+    /** Fills in what is still missing: the app from the file's name, and who from the phone's call log. */
+    fun identify(context: Context, stamp: String, file: File): CallBook.Call {
+        var call = CallBook.get(context, stamp)
+        val app = call.app.ifEmpty { file.nameWithoutExtension.drop(20).takeIf { it != "Cut-off" }.orEmpty().ifEmpty { "Call" } }
+        var who = call.who
+        var number = call.number
+        if (app == "Phone" && number.isEmpty()) {
+            Helper.request(context, "rec caller ${CallBook.startMs(stamp)}", 10_000)?.let { reply ->
+                val (found, name) = Caller.parse(reply) ?: return@let
+                number = found
+                who = name.ifEmpty { found }
+            }
+        }
+        val category = call.category.ifEmpty { CallBook.categoryOf(context, app, who, number) }
+        call = CallBook.update(context, stamp) { it.copy(app = app, who = who, number = number, category = category) }
+        return call
+    }
+
+    private fun about(call: CallBook.Call): ByteArray = JSONObject()
+        .put("app", call.app).put("start", CallBook.startMs(call.stamp) / 1_000)
+        .apply {
+            if (call.who.isNotEmpty()) put("who", call.who)
+            if (call.category.isNotEmpty()) put("category", call.category)
+            if (call.mic.isNotEmpty()) put("mic", call.mic)
+        }.toString().toByteArray(Charsets.UTF_8)
+
+    private fun enc(text: String) = URLEncoder.encode(text, "UTF-8")
+
+    private fun request(token: String, method: String, query: String, body: ByteArray? = null): String {
+        val conn = (URL(URL(BuildConfig.MAC_ALERT_URL), "/call?$query").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5_000
+            readTimeout = 10_000
+            requestMethod = method
+            setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                doOutput = true
+                setFixedLengthStreamingMode(body.size)
+            }
+        }
+        try {
+            if (body != null) conn.outputStream.use { it.write(body) }
+            val code = conn.responseCode
+            check(code == 200) { "the Mac answered http $code" }
+            return conn.inputStream.bufferedReader().readText().trim()
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

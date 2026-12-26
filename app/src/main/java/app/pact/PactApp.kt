@@ -197,6 +197,9 @@ open class PactApp : Application() {
             },
         )
         scope.launch {
+            // An update ends the old helper; without this the next one waited 5 minutes.
+            delay(5_000)
+            helperKick.trySend("Pact started")
             while (isActive) {
                 kotlinx.coroutines.withTimeoutOrNull(5 * 60_000L) { helperKick.receive() }
                     .let { reason ->
@@ -222,6 +225,7 @@ open class PactApp : Application() {
                 if (MacWidget.isPlaced(this@PactApp) || PactWidget.isPlaced(this@PactApp)) runCatching { MacStatus.refresh(this@PactApp) }
                 if (PactWidget.isPlaced(this@PactApp)) runCatching { PactWidget.refreshIfStale(this@PactApp) }
                 if (modules.isOn(Module.MAC_ALERTS)) app.pact.macalert.MacAlert.flush(this@PactApp)
+                if (modules.isOn(Module.CALLS)) app.pact.calls.CallSender.kick(this@PactApp)
                 delay(5 * 60 * 1000L)
             }
         }

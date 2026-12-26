@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import app.pact.PactApp
 import app.pact.R
@@ -19,7 +20,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executor
 import kotlin.concurrent.thread
 
@@ -33,13 +33,18 @@ object CallWatch {
     private const val CHANNEL_ON = "call_recording"
     private const val CHANNEL_ALERT = "call_recording_alert"
     private const val NOTICE_ID = 4731
+    private const val CHANNEL_ASK = "call_recording_who"
     private const val ALERT_ID = 4732
+    private const val ASK_ID = 4733
 
     private val kick = Channel<Unit>(Channel.CONFLATED)
 
     /** What the helper last said it was doing. */
     @Volatile var recording = false
         private set
+
+    /** When the call being recorded started, which names its file and its details. */
+    @Volatile private var current: String? = null
 
     /** Stop or Discard was tapped: leave the rest of this call alone. */
     @Volatile private var skipCall = false
@@ -81,7 +86,7 @@ object CallWatch {
 
     /** Null when it started, else why not. */
     private fun start(app: PactApp): String? {
-        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm-ss"))
+        val stamp = CallBook.stamp(LocalDateTime.now())
         val folder = folder(app).apply { mkdirs() }
         val command = "rec start ${File(folder, stamp).path}"
         val reply = Helper.request(app, command) ?: run {
@@ -91,6 +96,9 @@ object CallWatch {
         }
         if (reply != "recording" && reply != "already recording") return reply
         recording = true
+        current = stamp
+        // Already there, so a recording that is cut off still knows its call.
+        CallBook.update(app, stamp) { it }
         ModuleLog.log(app, MODULE, "started")
         show(app, "Recording this call", "")
         return null
@@ -101,6 +109,7 @@ object CallWatch {
         if (reply != null && reply.startsWith("recording ")) {
             val parts = reply.split(" ", limit = 5)
             val seconds = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+            current?.let { stamp -> learn(app, stamp, parts.getOrNull(4).orEmpty()) }
             show(app, "Recording ${parts.getOrNull(4).orEmpty().ifEmpty { "this call" }}", "%d:%02d".format(seconds / 60, seconds % 60))
             return
         }
@@ -110,10 +119,58 @@ object CallWatch {
         app.getSystemService(NotificationManager::class.java)?.cancel(NOTICE_ID)
         val result = reply ?: "the helper stopped during the call; what it had is finished with the next one"
         ModuleLog.log(app, MODULE, result.replace(folder(app).path + "/", ""))
+        // Stretches where your side is missing, and whether Android did it.
+        val mic = if (reply == null) null else Helper.request(app, "rec mic", 3_000)
+        val missing = mic?.takeIf { it != "ok" && it != "unknown" }.orEmpty()
+        if (missing.isNotEmpty()) ModuleLog.log(app, MODULE, "your mic, seconds: $missing")
+        val stamp = current
+        current = null
+        if (stamp != null) {
+            CallBook.update(app, stamp) { it.copy(mic = missing) }
+            // An unanswered call is not worth a question.
+            CallSender.afterCall(app, stamp, ask = reply?.startsWith("saved") == true)
+        }
         when {
             reply == null || reply.startsWith("failed") -> alert(app, "Call recording was cut off", result)
             reply.startsWith("far side silent") -> alert(app, "Only your side was recorded", "The other side of the last call was silent.")
         }
+    }
+
+    /** Notes the app and, from the call's own notification, who it is with. */
+    private fun learn(app: PactApp, stamp: String, label: String) {
+        if (label.isEmpty()) return
+        val known = CallBook.get(app, stamp)
+        if (known.app == label && known.who.isNotEmpty()) return
+        // Phone calls are looked up in the call log afterwards, which also has the number.
+        val who = known.who.ifEmpty { if (label == "Phone") "" else Caller.fromNotification(app, label).orEmpty() }
+        if (known.app != label || who != known.who) CallBook.update(app, stamp) { it.copy(app = label, who = who) }
+    }
+
+    /** Asked once a person: which folder their calls go in on the Mac. */
+    fun ask(context: Context, call: CallBook.Call) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ASK, "Who a call was with", NotificationManager.IMPORTANCE_LOW),
+        )
+        val note = Notification.Builder(context, CHANNEL_ASK)
+            .setSmallIcon(R.drawable.ic_call_record)
+            .setContentTitle("Who is ${call.who}?")
+            .setContentText("Their calls go in this folder on your Mac.")
+            .setAutoCancel(true)
+        for (category in listOf(CallCategory.FAMILY, CallCategory.FRIENDS, CallCategory.WORK)) {
+            // The data makes each button's intent its own.
+            val intent = Intent(context, CallReceiver::class.java).setAction(ACTION_CATEGORY)
+                .setData(Uri.parse("pact-call:${call.stamp}/${category.name}"))
+            val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            note.addAction(Notification.Action.Builder(null, category.label, pending).build())
+        }
+        manager.notify(call.stamp, ASK_ID, note.build())
+    }
+
+    fun answered(context: Context, stamp: String, category: CallCategory) {
+        CallBook.choose(context, stamp, category)
+        context.getSystemService(NotificationManager::class.java)?.cancel(stamp, ASK_ID)
+        CallSender.kick(context)
     }
 
     /**
@@ -180,15 +237,23 @@ object CallWatch {
 
     const val ACTION_STOP = "app.pact.CALL_STOP"
     const val ACTION_DISCARD = "app.pact.CALL_DISCARD"
+    const val ACTION_CATEGORY = "app.pact.CALL_CATEGORY"
 }
 
-/** Stop and Discard on the recording notification. */
+/** Stop and Discard on the recording notification, and Family, Friends or Work after a call. */
 class CallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
         val pending = goAsync()
         thread {
-            CallWatch.act(context.applicationContext, action)
+            val app = context.applicationContext
+            if (action == CallWatch.ACTION_CATEGORY) {
+                val (stamp, name) = intent.data?.schemeSpecificPart.orEmpty().split("/", limit = 2) + listOf("", "")
+                val category = CallCategory.entries.firstOrNull { it.name == name }
+                if (category != null && CallBook.stampOf(stamp) != null) CallWatch.answered(app, stamp, category)
+            } else {
+                CallWatch.act(app, action)
+            }
             pending.finish()
         }
     }

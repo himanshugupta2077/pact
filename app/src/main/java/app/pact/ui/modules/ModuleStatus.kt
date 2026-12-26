@@ -6,6 +6,7 @@ import app.pact.BuildConfig
 import app.pact.data.GroupRule
 import app.pact.ui.common.windowRuleLabel
 import app.pact.PactApp
+import app.pact.calls.CallSender
 import app.pact.calls.CallWatch
 import app.pact.macalert.CodeToMac
 import app.pact.macalert.MacAlert
@@ -142,8 +143,8 @@ object ModuleStatuses {
             CallWatch.recording -> ModuleStatus(Tone.ACTIVE, "Recording", "this call")
             !Helper.isRunning(app) -> ModuleStatus(Tone.BAD, "Not ready", "· the helper is off, calls won't be recorded")
             else -> {
-                val n = CallWatch.folder(app).listFiles { f -> f.name.endsWith(".m4a") }?.size ?: 0
-                ModuleStatus(Tone.GOOD, "Ready", "· $n on the phone")
+                val waiting = CallSender.waiting(app)
+                ModuleStatus(Tone.GOOD, "Ready", if (waiting == 0) "· all on the Mac" else "· $waiting not on the Mac yet")
             }
         }
         Module.OUTBOX -> outbox(app)

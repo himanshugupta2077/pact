@@ -28,7 +28,7 @@ The card at the top of the home screen, for when a payment app still complains w
 
 ### Helper
 
-Android 16 lets only the system or the adb shell start Wi-Fi tethering. Pact pairs once with the phone's own wireless debugging (`pact-unlock pair`), then starts `app.pact.helper.HelperMain` with `app_process` over that connection: wireless debugging is on for a few seconds and off again. The helper listens on 127.0.0.1:47231, answers only requests with Pact's token, and knows `ping`, `tether on|off`, `rec start|stop|status|discard` and `exit`.
+Android 16 lets only the system or the adb shell start Wi-Fi tethering. Pact pairs once with the phone's own wireless debugging (`pact-unlock pair`), then starts `app.pact.helper.HelperMain` with `app_process` over that connection: wireless debugging is on for a few seconds and off again. The helper listens on 127.0.0.1:47231, answers only requests with Pact's token, and knows `ping`, `tether on|off`, `rec start|stop|status|discard|mic|caller` and `exit`.
 
 It stops at reboot, when payment mode or the kill switch turns USB debugging off, and on reinstall (the APK path changes, so the old helper exits). Pact starts it again after payment mode, every 5 minutes, and on a hotspot request.
 
@@ -40,9 +40,11 @@ When the helper can't start or answer (mainly after a reboot, before the port is
 
 An app can't hear the other side of a call, so the helper records (`helper/CallRecorder.kt`) and `calls/CallWatch.kt` starts it when the phone enters call mode. App calls are copied before they reach the earpiece, speaker or Bluetooth, so the output doesn't matter. Android caps that copy at 16 kHz. You are on the left channel and the other side on the right; without headphones the mic also picks up some of the other side.
 
-A notification shows the app and time, with **Stop** and **Discard**. A silent alert says so when a call isn't being recorded or the other side came through silent. Files are `Android/data/app.pact/files/calls/<date>-<App>.m4a`, on the phone only: uninstalling Pact deletes them. Payment mode and the kill switch save the recording before they end the helper. Results are logged in `files/calls.log`.
+A notification shows the app and time, with **Stop** and **Discard**. A silent alert says so when a call isn't being recorded or the other side came through silent. Files are `Android/data/app.pact/files/calls/<date>-<App>.m4a`. Uninstalling Pact deletes them. Payment mode and the kill switch save the recording before they end the helper. Results are logged in `files/calls.log`, with any stretch when your mic gave nothing: `blocked` is Android silencing the recorder, `silent` is a mic that sent nothing.
 
-Tested with a stand-in app call. The capture itself was tested on a real WhatsApp call over Bluetooth. Normal phone calls, Teams and Slack are not tested yet. Tell the people you call that you record; the law on this differs by place.
+**On the Mac.** `calls/CallSender.kt` copies each recording to mac-menu-toolkit over Tailscale (same address and token as Instagram to Mac), in 48 KB pieces so a dropped connection carries on, checked with SHA-256. The Mac files it under Work, Family, Friends, Other or Unsorted and transcribes it. The phone keeps its copy. Work apps go to Work. For anyone else Pact asks once, after the call: **Family**, **Friends** or **Work**; the module's page lists whoever is still unsorted. The caller comes from the call app's notification, or for phone calls from the call log, read by the helper. Names stay in Pact's private files and never go in the log.
+
+Used on real phone calls, WhatsApp, Slack and Teams. Tell the people you call that you record; the law on this differs by place.
 
 Plan and critic notes: [modules-plan.md](modules-plan.md).
 

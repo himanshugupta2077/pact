@@ -62,6 +62,7 @@ object HelperMain {
                 "rec stop" -> CallRecorder.stop()
                 "rec discard" -> CallRecorder.discard()
                 "rec status" -> CallRecorder.status()
+                "rec mic" -> CallRecorder.micBlocks().ifEmpty { "ok" }
                 "exit" -> {
                     // Payment mode or a reinstall: save the call before going.
                     if (CallRecorder.isRecording) CallRecorder.stop()
@@ -69,7 +70,11 @@ object HelperMain {
                     socket.outputStream.flush()
                     exitProcess(0)
                 }
-                else -> if (command.startsWith("rec start ")) recordTo(command.removePrefix("rec start ")) else "unknown"
+                else -> when {
+                    command.startsWith("rec start ") -> recordTo(command.removePrefix("rec start "))
+                    command.startsWith("rec caller ") -> runCatching { caller(command.removePrefix("rec caller ").toLong()) }.getOrElse { "failed: $it" }
+                    else -> "unknown"
+                }
             }
             socket.outputStream.write("$reply\n".toByteArray())
             socket.outputStream.flush()
@@ -81,6 +86,23 @@ object HelperMain {
         val file = File(path).canonicalFile
         if (!file.path.contains("/Android/data/app.pact/files/calls/")) return "refused: not Pact's folder"
         return runCatching { CallRecorder.start(file.path) }.getOrElse { "failed: ${it.cause ?: it}" }
+    }
+
+    /**
+     * "caller <number>\t<saved name>" for the phone call that was being recorded from [start], else
+     * "none". The call log is open to the shell user; Pact itself doesn't ask for that permission.
+     */
+    private fun caller(start: Long): String {
+        // An incoming call is logged from its first ring, so up to 2 minutes before.
+        val process = ProcessBuilder(
+            "content", "query", "--uri", "content://call_log/calls", "--projection", "date:number:name",
+            "--where", "date>${start - 120_000} AND date<${start + 5_000}", "--sort", "date DESC",
+        ).redirectErrorStream(true).start()
+        val row = process.inputStream.bufferedReader().readLines().firstOrNull { it.startsWith("Row:") }
+        process.waitFor(5, TimeUnit.SECONDS)
+        val match = Regex("""number=(.*?), name=(.*)$""").find(row ?: return "none") ?: return "none"
+        fun clean(text: String) = text.trim().takeIf { it != "NULL" }.orEmpty().replace("\t", " ")
+        return "caller ${clean(match.groupValues[1])}\t${clean(match.groupValues[2])}"
     }
 
     /** Wi-Fi tethering through the tethering service, as the shell user. "on result 0" = done. */

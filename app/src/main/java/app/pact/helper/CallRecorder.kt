@@ -10,9 +10,7 @@ import android.media.AudioPlaybackConfiguration
 import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
-import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.media.MediaRecorder
 import android.os.Process
 import android.os.SystemClock
@@ -55,12 +53,14 @@ object CallRecorder {
         @Volatile var frames = 0L
         @Volatile var micPeak = 0
         @Volatile var farPeak = 0
+        val blocks = MicBlocks()
         @Volatile var result: String? = null
         lateinit var worker: Thread
     }
 
     @Volatile private var current: Session? = null
     private var last: String = "idle"
+    private var lastBlocks = MicBlocks()
 
     val isRecording: Boolean get() = current != null
 
@@ -100,6 +100,7 @@ object CallRecorder {
                 session.app == null -> discard(session, "not a call")
                 else -> outcome.fold({ save(session) }, { "failed: $it; kept ${session.file.name}" })
             }
+            lastBlocks = session.blocks
             last = session.result!!
             current = null
         }
@@ -122,6 +123,13 @@ object CallRecorder {
         return stop()
     }
 
+    /**
+     * When your side was missing, as "18-189 blocked, 265-322 silent": "blocked" is Android giving
+     * this recorder silence, "silent" is a mic that sent nothing at all (muted earbuds, or a route
+     * that never opened). Seconds from the start; empty when the mic was fine.
+     */
+    fun micBlocks(): String = (current?.blocks ?: lastBlocks).summary()
+
     /** "recording <seconds> <your peak> <their peak> <app>", peaks since the last ask; else how the last one ended. */
     fun status(): String {
         val s = current ?: return last
@@ -141,6 +149,9 @@ object CallRecorder {
             val began = SystemClock.elapsedRealtime()
             var callSeen = began
             var asked = 0L
+            var micAsked = 0L
+            var micPeak = 0
+            var micFrames = 0L
             val stereo = ShortArray(CHUNK * 2)
             while (true) {
                 val now = SystemClock.elapsedRealtime()
@@ -149,20 +160,34 @@ object CallRecorder {
                     asked = now
                     session.app = callApp(context, audio)
                 }
+                if (now - micAsked > 1_000) {
+                    micAsked = now
+                    val blocked = runCatching { mic.activeRecordingConfiguration?.isClientSilenced }.getOrNull() == true
+                    // Even a quiet room is never exactly zero, except through a call app's noise filter.
+                    val silent = session.frames - micFrames >= RATE / 2 && micPeak <= 2
+                    session.blocks.add(session.frames / RATE, if (blocked) "blocked" else if (silent) "silent" else null)
+                    micFrames = session.frames
+                    micPeak = 0
+                }
                 val ending = session.stopping || now - callSeen > ENDED_MS
                 val clock = (now - began) * RATE / 1_000
                 you.pull(clock)
                 them.pull(clock)
                 val ready = clock - if (ending) 0 else DELAY_FRAMES
                 while (session.frames + CHUNK <= ready) {
-                    session.micPeak = maxOf(session.micPeak, you.take(session.frames, stereo, 0))
+                    val yours = you.take(session.frames, stereo, 0)
+                    session.micPeak = maxOf(session.micPeak, yours)
+                    micPeak = maxOf(micPeak, yours)
                     val theirs = them.take(session.frames, stereo, 1)
                     session.farPeak = maxOf(session.farPeak, theirs)
                     if (theirs > 0) session.farHeard = true
                     out.write(stereo)
                     session.frames += CHUNK
                 }
-                if (ending) return
+                if (ending) {
+                    session.blocks.add(session.frames / RATE, null)
+                    return
+                }
                 Thread.sleep(20)
             }
         }
@@ -263,7 +288,7 @@ object CallRecorder {
         }
 
         private fun adts(size: Int): ByteArray {
-            val length = size + 7
+            val length = size + M4a.ADTS
             val rateIndex = 8 // 16 kHz
             val channels = 2
             return byteArrayOf(
@@ -315,36 +340,17 @@ object CallRecorder {
 
     /** Recordings cut off with the helper (USB debugging went off, a restart) are finished on the next call. */
     private fun finishLeftovers(folder: File) {
+        folder.listFiles { f -> f.name.endsWith(".part") }.orEmpty().forEach { it.delete() }
         for (file in folder.listFiles { f -> f.name.endsWith(".aac") }.orEmpty()) {
             if (file.length() == 0L) file.delete() else wrap(file, File(file.path.removeSuffix(".aac") + "-Cut-off.m4a"))
         }
     }
 
-    /** Puts finished audio in an .m4a without encoding it again. The .aac stays if that fails. */
+    /** Puts finished audio in an .m4a. The .aac stays if that fails. */
     private fun wrap(from: File, target: File): Boolean = runCatching {
-        val source = MediaExtractor().apply { setDataSource(from.path); selectTrack(0) }
-        val muxer = MediaMuxer(target.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        val track = muxer.addTrack(source.getTrackFormat(0))
-        muxer.start()
-        val buffer = ByteBuffer.allocate(64 * 1_024)
-        val info = MediaCodec.BufferInfo()
-        var frame = 0L
-        while (true) {
-            val size = source.readSampleData(buffer, 0)
-            if (size < 0) break
-            info.set(0, size, frame++ * CHUNK * 1_000_000 / RATE, MediaCodec.BUFFER_FLAG_KEY_FRAME)
-            muxer.writeSampleData(track, buffer, info)
-            source.advance()
-        }
-        muxer.stop()
-        muxer.release()
-        source.release()
+        M4a.write(from, target)
         from.delete()
-        true
-    }.getOrElse {
-        target.delete()
-        false
-    }
+    }.isSuccess
 
     private fun mic(context: Context, source: Int): AudioRecord {
         val record = AudioRecord.Builder()
