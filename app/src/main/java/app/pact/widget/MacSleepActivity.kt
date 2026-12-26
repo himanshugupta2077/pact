@@ -22,8 +22,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
+import androidx.compose.material3.TimePickerLayoutType
+import androidx.compose.material3.TimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +60,7 @@ import app.pact.ship.customSeconds
 import app.pact.ship.napLength
 import app.pact.ship.napProblem
 import app.pact.ship.napText
+import app.pact.ship.nextAt
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -74,6 +80,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalTime
 
 /**
  * The sheet behind the Pact widget's moon: pick when the Mac should wake, then put it to sleep.
@@ -89,34 +96,67 @@ class MacSleepActivity : ComponentActivity() {
 
 private val PICKS = listOf(600L to "10 min", 1200L to "20 min", 1800L to "30 min", 2700L to "45 min", 3600L to "1 hour", 7200L to "2 hours")
 
-/** What is picked: one of [PICKS], a typed time, or no wake time. */
-private enum class Choice { PICK, CUSTOM, LID }
+/** What is picked: a time on the clock, one of [PICKS], a typed length, or no wake time. */
+private enum class Choice { CLOCK, PICK, CUSTOM, LID }
 private val Soft = Paper.copy(alpha = 0.65f)
 private val Line = Paper.copy(alpha = 0.16f)
 
+/** The clock in the sheet's own colours: the picked parts are paper, the rest stays quiet. */
+@OptIn(ExperimentalMaterial3Api::class)
+private val DialColors
+    @Composable get() = TimePickerDefaults.colors(
+        clockDialColor = Paper.copy(alpha = 0.08f),
+        clockDialSelectedContentColor = Ink,
+        clockDialUnselectedContentColor = Paper,
+        selectorColor = Paper,
+        periodSelectorBorderColor = Line,
+        periodSelectorSelectedContainerColor = Paper.copy(alpha = 0.14f),
+        periodSelectorUnselectedContainerColor = Color.Transparent,
+        periodSelectorSelectedContentColor = Paper,
+        periodSelectorUnselectedContentColor = Soft,
+        timeSelectorSelectedContainerColor = Paper.copy(alpha = 0.14f),
+        timeSelectorUnselectedContainerColor = Color.Transparent,
+        timeSelectorSelectedContentColor = Paper,
+        timeSelectorUnselectedContentColor = Soft,
+    )
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SleepSheet(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var asleep by remember { mutableStateOf(MacSleep.showing(context)) }
     val last = remember { MacSleep.lastSeconds(context) }
-    var choice by remember { mutableStateOf(if (last == null) Choice.LID else if (PICKS.any { it.first == last }) Choice.PICK else Choice.CUSTOM) }
-    var picked by remember { mutableStateOf(if (choice == Choice.PICK) last!! else 1200L) }
-    // The custom time opens as it was last sent, else 15 min.
-    var unit by remember { mutableStateOf(if (choice == Choice.CUSTOM) NapUnit.of(last!!) else NapUnit.MINUTES) }
-    var typed by remember { mutableStateOf(if (choice == Choice.CUSTOM) (last!! / unit.seconds).toString() else "15") }
+    // The length to show under "After a while": as last sent, a typed one included.
+    val length = remember { if (last != null && PICKS.none { it.first == last }) Choice.CUSTOM else Choice.PICK }
+    // Opens on the clock, set to the time last picked, else about half an hour from now.
+    var choice by remember { mutableStateOf(Choice.CLOCK) }
+    val dial = remember {
+        val at = MacSleep.lastTime(context) ?: LocalTime.now().plusMinutes(30).let { it.withMinute(it.minute / 5 * 5) }
+        TimePickerState(at.hour, at.minute, is24Hour = false)
+    }
+    var picked by remember { mutableStateOf(if (last != null && length == Choice.PICK) last else 1200L) }
+    // The typed length opens as it was last sent, else 15 min.
+    var unit by remember { mutableStateOf(if (length == Choice.CUSTOM) NapUnit.of(last!!) else NapUnit.MINUTES) }
+    var typed by remember { mutableStateOf(if (length == Choice.CUSTOM) (last!! / unit.seconds).toString() else "15") }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val at = LocalTime.of(dial.hour, dial.minute)
     val seconds: Long? = when (choice) {
+        Choice.CLOCK -> (nextAt(at, now) - now) / 1000
         Choice.PICK -> picked
         Choice.CUSTOM -> customSeconds(typed, unit)
         Choice.LID -> null
     }
-    val invalid = if (choice == Choice.CUSTOM) napProblem(seconds) else null
+    val invalid = if (choice == Choice.CUSTOM || choice == Choice.CLOCK) napProblem(seconds) else null
     val focus = remember { FocusRequester() }
     var sending by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
 
+    LaunchedEffect(at) {
+        now = System.currentTimeMillis()
+        problem = null
+    }
     LaunchedEffect(Unit) {
         // The lid may have been opened since: the Mac's answer brings the picks back.
         if (asleep != null) {
@@ -131,10 +171,21 @@ private fun SleepSheet(onClose: () -> Unit) {
 
     fun send() {
         if (sending || invalid != null) return
+        val clock = at.takeIf { choice == Choice.CLOCK }
+        if (clock != null) {
+            // Time has moved on since the sheet was drawn: never send a wake other than the one shown.
+            val shown = nextAt(clock, now)
+            now = System.currentTimeMillis()
+            if (nextAt(clock, now) != shown) {
+                problem = "That time just passed. Sleep now would mean ${MacSleep.clock(nextAt(clock, now))}."
+                return
+            }
+            if (napProblem((shown - now) / 1000) != null) return
+        }
         sending = true
         problem = null
         scope.launch {
-            val (answer, nap) = withContext(Dispatchers.IO) { MacSleep.ask(context, seconds) }
+            val (answer, nap) = withContext(Dispatchers.IO) { MacSleep.ask(context, seconds, clock) }
             sending = false
             when (answer) {
                 is SleepAnswer.No -> problem = answer.why
@@ -174,21 +225,32 @@ private fun SleepSheet(onClose: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 Text("When should I wake it?", color = Soft, fontSize = 14.sp)
                 Spacer(Modifier.height(18.dp))
-                for (row in PICKS.chunked(3)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for ((value, label) in row) {
-                            Pick(label, choice == Choice.PICK && picked == value, Modifier.weight(1f)) {
-                                choice = Choice.PICK; picked = value; problem = null; now = System.currentTimeMillis()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    fun pick(new: Choice) { choice = new; problem = null; now = System.currentTimeMillis() }
+                    Pick("At a time", choice == Choice.CLOCK, Modifier.weight(1f)) { pick(Choice.CLOCK) }
+                    Pick("After a while", choice == Choice.PICK || choice == Choice.CUSTOM, Modifier.weight(1.2f)) {
+                        if (choice != Choice.PICK && choice != Choice.CUSTOM) pick(length)
+                    }
+                    Pick("Don't", choice == Choice.LID, Modifier.weight(0.8f)) { pick(Choice.LID) }
+                }
+                Spacer(Modifier.height(18.dp))
+                if (choice == Choice.CLOCK) {
+                    TimePicker(dial, Modifier.align(Alignment.CenterHorizontally), colors = DialColors, layoutType = TimePickerLayoutType.Vertical)
+                }
+                if (choice == Choice.PICK || choice == Choice.CUSTOM) {
+                    for (row in PICKS.chunked(3)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for ((value, label) in row) {
+                                Pick(label, choice == Choice.PICK && picked == value, Modifier.weight(1f)) {
+                                    choice = Choice.PICK; picked = value; problem = null; now = System.currentTimeMillis()
+                                }
                             }
                         }
+                        Spacer(Modifier.height(8.dp))
                     }
-                    Spacer(Modifier.height(8.dp))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pick("Custom", choice == Choice.CUSTOM, Modifier.weight(1f)) {
+                    Pick("Custom", choice == Choice.CUSTOM, Modifier.fillMaxWidth()) {
                         choice = Choice.CUSTOM; problem = null; now = System.currentTimeMillis()
                     }
-                    Pick("Don't, I'll open the lid", choice == Choice.LID, Modifier.weight(2f)) { choice = Choice.LID; problem = null }
                 }
                 if (choice == Choice.CUSTOM) {
                     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -213,7 +275,7 @@ private fun SleepSheet(onClose: () -> Unit) {
                         }
                     }
                 }
-                Spacer(Modifier.height(18.dp))
+                if (choice != Choice.LID) Spacer(Modifier.height(18.dp))
                 Text(
                     problem ?: invalid ?: seconds?.let {
                         "Back in ${napLength(it)}, at ${MacSleep.clock(now + it * 1000L)}. I'll turn this phone's hotspot on just before, and Telegram tells you when the Mac is online."

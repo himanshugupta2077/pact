@@ -17,6 +17,9 @@ import app.pact.hotspot.Relay
 import app.pact.widget.MacWidget
 import app.pact.widget.PactWidget
 import app.pact.widget.clockText
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 
 /** What the Mac said to "go to sleep". */
 sealed interface SleepAnswer {
@@ -71,15 +74,25 @@ object MacSleep {
     /** The last pick in seconds; null for "until I open it". */
     fun lastSeconds(context: Context): Long? = prefs(context).getLong("seconds", 20 * 60L).takeIf { it > 0L }
 
-    /** Asks the Mac. Blocking; call off the main thread. [seconds] null: no wake time. */
-    fun ask(context: Context, seconds: Long?): Pair<SleepAnswer, MacNap> {
+    /** The clock time last picked, or null when the last pick was a length or no wake time. */
+    fun lastTime(context: Context): LocalTime? =
+        prefs(context).getInt("at", -1).takeIf { it in 0 until 24 * 60 }?.let { LocalTime.of(it / 60, it % 60) }
+
+    /**
+     * Asks the Mac. Blocking; call off the main thread. [seconds] null: no wake time.
+     * With [at], a clock time, the wake is when the clock next shows it and [seconds] only says how far off that is.
+     */
+    fun ask(context: Context, seconds: Long?, at: LocalTime? = null): Pair<SleepAnswer, MacNap> {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         // Whole seconds: that is what the Mac's scheduler takes.
-        val nap = MacNap(now, seconds?.let { now / 1000 * 1000 + it * 1000L })
+        val nap = MacNap(now, if (at != null) nextAt(at, now) else seconds?.let { now / 1000 * 1000 + it * 1000L })
         val before = nap(app)
         save(app, nap)
-        prefs(app).edit().putLong("seconds", seconds ?: 0L).apply()
+        prefs(app).edit().putInt("at", at?.let { it.hour * 60 + it.minute } ?: -1).apply {
+            // A clock time leaves the last length alone.
+            if (at == null) putLong("seconds", seconds ?: 0L)
+        }.apply()
         val answer = MacRemote.sleep(app, nap.wakeAtMs)
         if (answer is SleepAnswer.No) save(app, before)
         Relay.log(app, "Mac asked to sleep${nap.wakeAtMs?.let { " until ${clock(it)}" } ?: ""}: ${if (answer is SleepAnswer.No) answer.why else answer}")
@@ -180,7 +193,7 @@ object MacSleep {
         )
     }
 
-    fun clock(ms: Long): String = clockText(ms, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+    fun clock(ms: Long): String = clockText(ms, System.currentTimeMillis(), ZoneId.systemDefault())
 }
 
 /**
@@ -227,6 +240,13 @@ fun customSeconds(typed: String, unit: NapUnit): Long? {
     val n = typed.trim().replace(',', '.').toDoubleOrNull() ?: return null
     if (n.isNaN() || n <= 0.0 || n > 1e7) return null
     return Math.round(n * unit.seconds)
+}
+
+/** When the clock next shows [at]: later today, else tomorrow. */
+fun nextAt(at: LocalTime, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    val ms = today.atTime(at).atZone(zone).toInstant().toEpochMilli()
+    return if (ms > nowMs) ms else today.plusDays(1).atTime(at).atZone(zone).toInstant().toEpochMilli()
 }
 
 /** Why [seconds] can't be a wake time, or null when it can. */

@@ -44,6 +44,16 @@ class MacSleepTest {
     }
 
     @Test
+    fun clockTimeIsTheNextOne() {
+        val zone = java.time.ZoneId.of("UTC")
+        val now = java.time.Instant.parse("2026-12-26T22:30:20Z").toEpochMilli()
+        fun next(h: Int, m: Int) = java.time.Instant.ofEpochMilli(nextAt(java.time.LocalTime.of(h, m), now, zone)).toString()
+        assertEquals("later today", "2026-12-26T23:15:00Z", next(23, 15))
+        assertEquals("in the morning", "2026-12-27T07:00:00Z", next(7, 0))
+        assertEquals("this very minute is tomorrow's", "2026-12-27T22:30:00Z", next(22, 30))
+    }
+
+    @Test
     fun saysWhenItIsBack() {
         assertEquals("Back at 8:52 pm", napText(nap) { "8:52 pm" })
         assertEquals("Until you open the lid", napText(MacNap(asked, null)) { "" })
