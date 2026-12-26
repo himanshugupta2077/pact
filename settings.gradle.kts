@@ -19,4 +19,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Pact"
-include(":app")
+include(":app", ":recording", ":recorder")

@@ -42,6 +42,12 @@
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- The recorder app takes orders only from apps signed like it. Declared here too, so the order of installing doesn't matter. -->
+    <permission
+        android:name="app.pact.recorder.CONTROL"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="app.pact.recorder.CONTROL" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />

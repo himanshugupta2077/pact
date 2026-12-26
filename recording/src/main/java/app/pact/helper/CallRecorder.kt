@@ -1,9 +1,8 @@
 package app.pact.helper
 
-import android.content.AttributionSource
 import android.content.Context
-import android.content.ContextWrapper
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
@@ -12,7 +11,6 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaRecorder
-import android.os.Process
 import android.os.SystemClock
 import java.io.File
 import java.io.FileOutputStream
@@ -21,13 +19,14 @@ import java.nio.ByteOrder
 import kotlin.concurrent.thread
 
 /**
- * Records a call inside [HelperMain], as the shell user: an app can't hear the other side.
- * You on the left channel, the other side on the right, so a transcript can tell them apart.
+ * Records a call. It runs in the recorder app, or in Pact's helper as the shell user when that app
+ * isn't there: an ordinary app can't hear the other side. You on the left channel, the other side
+ * on the right, so a transcript can tell them apart.
  *
  * An app call's far side is copied by a loop-back audio policy, before it reaches the earpiece,
  * speaker or Bluetooth, so the output doesn't matter. The mic follows the call's own route.
- * Audio goes to an .aac file that is playable up to its last frame if the helper dies, and is
- * wrapped into an .m4a when the call ends.
+ * Audio goes to an .aac file that is playable up to its last frame if the recorder dies. Whoever
+ * started it puts that in an .m4a when the call ends.
  */
 object CallRecorder {
     /** Android refuses privileged capture of call audio above this. */
@@ -35,7 +34,6 @@ object CallRecorder {
     private const val BIT_RATE = 64_000
     private const val CHUNK = 1_024
     private const val PLAYER_STARTED = 2
-    private const val SHELL_PKG = "com.android.shell"
 
     /** How far behind the clock the file is written, so both sides have arrived. */
     private const val DELAY_FRAMES = RATE * 3 / 10
@@ -43,7 +41,28 @@ object CallRecorder {
     /** The call counts as over once the phone has been out of call mode this long. */
     private const val ENDED_MS = 3_000L
 
-    private class Session(val file: File, val phone: Boolean) {
+    /** How often the levels go in the trace. */
+    private const val LEVELS_MS = 10_000L
+
+    /** How a recording ended. */
+    class Ended(val app: String?, val farHeard: Boolean, val frames: Long, val discarded: Boolean, val error: Throwable?) {
+        /** Worth keeping. Dictation and voice typing also switch to call mode, but nothing plays as a call. */
+        val keep: Boolean get() = !discarded && frames > 0 && (app != null || error != null)
+
+        /** "saved WhatsApp", with "far side silent, " in front when only you were heard; else why not. */
+        fun words(): String = when {
+            discarded -> "discarded"
+            error != null -> "failed: $error"
+            app == null -> "not a call"
+            frames == 0L -> "nothing recorded"
+            else -> (if (farHeard) "saved " else "far side silent, saved ") + fileLabel(app)
+        }
+    }
+
+    /** An app's name as the end of a file name. */
+    fun fileLabel(app: String): String = app.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').ifEmpty { "Call" }
+
+    private class Session(val out: FileOutputStream, val phone: Boolean) {
         @Volatile var stopping = false
         @Volatile var discard = false
 
@@ -54,6 +73,8 @@ object CallRecorder {
         @Volatile var micPeak = 0
         @Volatile var farPeak = 0
         val blocks = MicBlocks()
+        private val began = SystemClock.elapsedRealtime()
+        val trace = CallTrace { (SystemClock.elapsedRealtime() - began) / 1_000.0 }
         @Volatile var result: String? = null
         lateinit var worker: Thread
     }
@@ -61,51 +82,68 @@ object CallRecorder {
     @Volatile private var current: Session? = null
     private var last: String = "idle"
     private var lastBlocks = MicBlocks()
+    @Volatile private var trace: CallTrace? = null
 
     val isRecording: Boolean get() = current != null
 
-    /** Starts recording the call that is on now into [path] (without an extension). */
+    /** Starts recording the call that is on now into [out]; [done] turns how it ended into the result. */
     @Synchronized
-    fun start(path: String): String {
-        if (current != null) return "already recording"
-        val context = shellContext
+    fun start(context: Context, out: FileOutputStream, done: (Ended) -> String): String {
+        fun refuse(why: String): String {
+            runCatching { out.close() }
+            return why
+        }
+        if (current != null) return refuse("already recording")
         val audio = context.getSystemService(AudioManager::class.java)
         val phone = when (audio.mode) {
             AudioManager.MODE_IN_CALL -> true
             AudioManager.MODE_IN_COMMUNICATION -> false
-            else -> return "no call is on"
+            else -> return refuse("no call is on")
         }
-        val file = File("$path.aac")
-        file.parentFile?.mkdirs()
-        file.parentFile?.let { finishLeftovers(it) }
-        val policy = if (phone) null else FarSide(context)
-        val sides = try {
-            val far = policy?.record ?: mic(context, MediaRecorder.AudioSource.VOICE_DOWNLINK)
-            Pair(mic(context, MediaRecorder.AudioSource.MIC), far)
-        } catch (e: Exception) {
+        val session = Session(out, phone)
+        var policy: FarSide? = null
+        var mic: AudioRecord? = null
+        val far = try {
+            policy = if (phone) null else FarSide(context)
+            mic = mic(context, MediaRecorder.AudioSource.MIC)
+            policy?.record ?: mic(context, MediaRecorder.AudioSource.VOICE_DOWNLINK)
+        } catch (e: Throwable) {
+            runCatching { mic?.release() }
             policy?.close()
-            return "failed: ${e.cause ?: e}"
+            return refuse("failed: ${e.cause ?: e}")
         }
-        val session = Session(file, phone)
-        session.worker = thread(name = "call-recorder") {
-            val outcome = runCatching { record(session, context, audio, sides.first, sides.second) }
-            for (side in listOf(sides.first, sides.second)) {
+        val yours = mic
+        session.worker = thread(start = false, name = "call-recorder") {
+            val error = runCatching { record(session, context, audio, yours, far) }.exceptionOrNull()
+            if (error != null) session.trace.add("ERROR ${error.stackTraceToString().take(1_500)}")
+            for (side in listOf(yours, far)) {
                 runCatching { side.stop() }
                 runCatching { side.release() }
             }
             policy?.close()
-            session.result = when {
-                session.discard -> discard(session, "discarded")
-                // Dictation and voice typing also switch to call mode; nothing ever played as a call.
-                session.app == null -> discard(session, "not a call")
-                else -> outcome.fold({ save(session) }, { "failed: $it; kept ${session.file.name}" })
-            }
+            val ended = Ended(session.app, session.farHeard, session.frames, session.discard, error)
+            session.trace.add("ended: ${ended.words()}, ${session.frames / RATE} s written")
+            session.result = runCatching { done(ended) }.getOrElse { "failed: $it" }
             lastBlocks = session.blocks
             last = session.result!!
             current = null
         }
+        trace = session.trace
         current = session
+        session.worker.start()
         return "recording"
+    }
+
+    /** The requests both homes of the recorder share. Null when it isn't one of them. */
+    fun answer(command: String): String? = when {
+        command == "rec stop" -> stop()
+        command == "rec discard" -> discard()
+        command == "rec status" -> status()
+        command == "rec mic" -> micBlocks().ifEmpty { "ok" }
+        // Tabs, because an answer is one line.
+        command.startsWith("rec trace ") ->
+            "trace " + trace?.since(command.removePrefix("rec trace ").toIntOrNull() ?: 0).orEmpty().take(200).joinToString("\t")
+        else -> null
     }
 
     /** Ends the recording and returns the finished file. Also run before the helper exits. */
@@ -142,13 +180,17 @@ object CallRecorder {
     private fun record(session: Session, context: Context, audio: AudioManager, mic: AudioRecord, far: AudioRecord) {
         val you = Side(mic)
         val them = Side(far)
-        AacFile(session.file).use { out ->
+        val trace = session.trace
+        val youLevel = Level()
+        val themLevel = Level()
+        AacFile(session.out).use { out ->
             mic.startRecording()
             far.startRecording()
             check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "the mic did not start" }
             val began = SystemClock.elapsedRealtime()
             var callSeen = began
             var asked = 0L
+            var levelsAt = began + LEVELS_MS
             var micAsked = 0L
             var micPeak = 0
             var micFrames = 0L
@@ -159,6 +201,7 @@ object CallRecorder {
                 if (session.app == null && now - asked > 1_000) {
                     asked = now
                     session.app = callApp(context, audio)
+                    session.app?.let { trace.add("call app: ${fileLabel(it)}") }
                 }
                 if (now - micAsked > 1_000) {
                     micAsked = now
@@ -166,6 +209,8 @@ object CallRecorder {
                     // Even a quiet room is never exactly zero, except through a call app's noise filter.
                     val silent = session.frames - micFrames >= RATE / 2 && micPeak <= 2
                     session.blocks.add(session.frames / RATE, if (blocked) "blocked" else if (silent) "silent" else null)
+                    trace.change("your mic", if (blocked) "blocked by Android" else if (silent) "sends nothing" else "ok")
+                    look(trace, audio, mic, far)
                     micFrames = session.frames
                     micPeak = 0
                 }
@@ -181,16 +226,60 @@ object CallRecorder {
                     val theirs = them.take(session.frames, stereo, 1)
                     session.farPeak = maxOf(session.farPeak, theirs)
                     if (theirs > 0) session.farHeard = true
+                    youLevel.add(stereo, 0)
+                    themLevel.add(stereo, 1)
                     out.write(stereo)
                     session.frames += CHUNK
                 }
+                if (ending || now >= levelsAt) {
+                    levelsAt = now + LEVELS_MS
+                    trace.add("you ${youLevel.take()}${you.takeGaps()} | them ${themLevel.take()}${them.takeGaps()}")
+                }
                 if (ending) {
+                    trace.add(if (session.stopping) "told to stop" else "the call ended ${(now - callSeen) / 1_000} s ago")
                     session.blocks.add(session.frames / RATE, null)
                     return
                 }
                 Thread.sleep(20)
             }
         }
+    }
+
+    /** Whatever explains a missing side later: routes, mute, and who else has the mic. */
+    private fun look(trace: CallTrace, audio: AudioManager, mic: AudioRecord, far: AudioRecord) = runCatching {
+        trace.change("mode", when (audio.mode) {
+            AudioManager.MODE_IN_CALL -> "phone call"
+            AudioManager.MODE_IN_COMMUNICATION -> "app call"
+            else -> "none (${audio.mode})"
+        })
+        // Types only: an earbud's name can be a person's.
+        trace.change("call goes to", audio.communicationDevice?.type?.let(::device) ?: "none")
+        trace.change("mic comes from", mic.routedDevice?.type?.let(::device) ?: "none")
+        trace.change("mic muted by the phone", audio.isMicrophoneMute.toString())
+        // The call app's own mic closing is how most of them mute.
+        trace.change("mics open", audio.activeRecordingConfigurations
+            .map { source(it.clientAudioSource) + if (it.isClientSilenced) " (blocked)" else "" }.sorted().joinToString())
+        trace.change("recorders", "mic ${mic.recordingState == AudioRecord.RECORDSTATE_RECORDING}, far ${far.recordingState == AudioRecord.RECORDSTATE_RECORDING}")
+    }.onFailure { trace.change("could not look", it.toString()) }
+
+    private fun device(type: Int): String = when (type) {
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "earpiece"
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+        AudioDeviceInfo.TYPE_BUILTIN_MIC -> "phone mic"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth"
+        AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth LE"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "wired"
+        AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "USB"
+        AudioDeviceInfo.TYPE_TELEPHONY -> "phone line"
+        else -> "device type $type"
+    }
+
+    private fun source(id: Int): String = when (id) {
+        MediaRecorder.AudioSource.MIC -> "plain"
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION -> "call app"
+        MediaRecorder.AudioSource.VOICE_RECOGNITION -> "voice typing"
+        MediaRecorder.AudioSource.VOICE_DOWNLINK -> "phone line"
+        else -> "source $id"
     }
 
     /**
@@ -201,14 +290,29 @@ object CallRecorder {
         private val ring = ShortArray(RATE * 4)
         private val buffer = ShortArray(RATE / 5)
         private var written = 0L
+        private var gaps = 0
+        private var gapFrames = 0L
+        private var refused = 0
+
+        /** ", 2 gaps 340 ms" since the last ask, and a read that failed. */
+        fun takeGaps(): String {
+            val text = (if (gaps > 0) ", $gaps gaps ${gapFrames * 1_000 / RATE} ms" else "") + if (refused != 0) ", read error $refused" else ""
+            gaps = 0
+            gapFrames = 0
+            refused = 0
+            return text
+        }
 
         fun pull(clock: Long) {
             while (true) {
                 val n = source.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
+                if (n < 0) refused = n
                 if (n <= 0) return
                 // These frames were heard just before now.
                 val expected = clock - n
                 if (expected - written > SLACK) {
+                    gaps++
+                    gapFrames += expected - written
                     val from = maxOf(written, expected - ring.size)
                     for (i in from until expected) ring[(i % ring.size).toInt()] = 0
                     written = expected
@@ -238,8 +342,7 @@ object CallRecorder {
     }
 
     /** AAC with an ADTS header on every frame, so a cut-off file still plays. */
-    private class AacFile(file: File) : AutoCloseable {
-        private val out = FileOutputStream(file)
+    private class AacFile(private val out: FileOutputStream) : AutoCloseable {
         private val info = MediaCodec.BufferInfo()
         private var frames = 0L
         private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
@@ -324,22 +427,8 @@ object CallRecorder {
         runCatching { packages.getApplicationInfo(name, 0).loadLabel(packages).toString() }.getOrDefault(name)
     }.getOrNull()
 
-    private fun discard(session: Session, why: String): String {
-        session.file.delete()
-        return why
-    }
-
-    /** "saved <path>", with "far side silent" in front when only you were heard. */
-    private fun save(session: Session): String {
-        if (session.frames == 0L) return discard(session, "nothing recorded")
-        val app = session.app.orEmpty().replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').ifEmpty { "Call" }
-        val target = File(session.file.path.removeSuffix(".aac") + "-$app.m4a")
-        val kept = if (wrap(session.file, target)) target else session.file
-        return (if (session.farHeard) "saved " else "far side silent, saved ") + kept.path
-    }
-
-    /** Recordings cut off with the helper (USB debugging went off, a restart) are finished on the next call. */
-    private fun finishLeftovers(folder: File) {
+    /** Recordings cut off with their recorder (USB debugging went off, a restart). */
+    fun finishLeftovers(folder: File) {
         folder.listFiles { f -> f.name.endsWith(".part") }.orEmpty().forEach { it.delete() }
         for (file in folder.listFiles { f -> f.name.endsWith(".aac") }.orEmpty()) {
             if (file.length() == 0L) file.delete() else wrap(file, File(file.path.removeSuffix(".aac") + "-Cut-off.m4a"))
@@ -347,7 +436,7 @@ object CallRecorder {
     }
 
     /** Puts finished audio in an .m4a. The .aac stays if that fails. */
-    private fun wrap(from: File, target: File): Boolean = runCatching {
+    fun wrap(from: File, target: File): Boolean = runCatching {
         M4a.write(from, target)
         from.delete()
     }.isSuccess
@@ -412,26 +501,6 @@ object CallRecorder {
                 AudioManager::class.java.getDeclaredMethod("unregisterAudioPolicyAsyncStatic", policyClass)
                     .apply { isAccessible = true }.invoke(null, policy)
             }
-        }
-    }
-
-    /** app_process has no app context: a system one that says it is the shell package. */
-    private val shellContext: Context by lazy {
-        if (android.os.Looper.getMainLooper() == null) {
-            @Suppress("DEPRECATION")
-            android.os.Looper.prepareMainLooper()
-        }
-        val threadClass = Class.forName("android.app.ActivityThread")
-        val activityThread = threadClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-        threadClass.getDeclaredField("sCurrentActivityThread").apply { isAccessible = true }.set(null, activityThread)
-        threadClass.getDeclaredField("mSystemThread").apply { isAccessible = true }.setBoolean(activityThread, true)
-        val system = threadClass.getDeclaredMethod("getSystemContext").invoke(activityThread) as Context
-        object : ContextWrapper(system) {
-            override fun getPackageName() = SHELL_PKG
-            override fun getOpPackageName() = SHELL_PKG
-            override fun getApplicationContext(): Context = this
-            override fun getAttributionSource(): AttributionSource =
-                AttributionSource.Builder(Process.myUid()).setPackageName(SHELL_PKG).build()
         }
     }
 }

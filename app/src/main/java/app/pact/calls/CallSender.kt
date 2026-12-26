@@ -1,6 +1,7 @@
 package app.pact.calls
 
 import android.content.Context
+import android.os.SystemClock
 import app.pact.BuildConfig
 import app.pact.helper.Helper
 import app.pact.helper.M4a
@@ -13,6 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.time.LocalDate
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -24,6 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object CallSender {
     /** The Mac's listener takes at most 64 KB a request. */
     private const val PIECE = 48 * 1_024
+    private const val LOG = 60 * 1_024
     private val worker = Executors.newSingleThreadExecutor()
     private val queued = AtomicBoolean()
 
@@ -34,6 +37,7 @@ object CallSender {
         worker.execute {
             queued.set(false)
             runCatching { sendAll(app) }.onFailure { ModuleLog.log(app, CallWatch.MODULE, "not copied: ${it.message ?: it.javaClass.simpleName}") }
+            runCatching { sendLogs(app) }
         }
     }
 
@@ -46,11 +50,13 @@ object CallSender {
             runCatching {
                 val file = files(app).firstOrNull { it.name.startsWith(stamp) } ?: return@runCatching
                 val call = identify(app, stamp, file)
+                CallLogbook.add(app, stamp, "caller ${if (call.who.isEmpty()) "not known" else "known"}, number ${if (call.number.isEmpty()) "not known" else "known"}, ${call.category.ifEmpty { "not sorted" }}")
                 ModuleLog.log(app, CallWatch.MODULE, "$stamp: caller ${if (call.who.isEmpty()) "not known" else "known"}, ${call.category.ifEmpty { "not sorted" }}")
                 val keys = CallBook.keys(call.who, call.number)
                 val before = CallBook.all(app).any { it.asked && CallBook.keys(it.who, it.number).any(keys::contains) }
                 if (ask && call.category.isEmpty() && keys.isNotEmpty() && !before) {
                     CallBook.update(app, stamp) { it.copy(asked = true) }
+                    CallLogbook.add(app, stamp, "asked who it was")
                     CallWatch.ask(app, call)
                 }
             }
@@ -86,6 +92,30 @@ object CallSender {
         }
     }
 
+    /**
+     * The log of each call, and Pact's own by the day, whenever they have changed. The Mac keeps
+     * the newest of each, so the phone may trim its own.
+     */
+    private fun sendLogs(context: Context) {
+        val token = MacAlert.token(context) ?: return
+        if (CallWatch.recording) return
+        val sent = context.getSharedPreferences("pact_call_logs", Context.MODE_PRIVATE)
+        fun send(name: String, text: String) {
+            val mark = text.hashCode()
+            if (text.isEmpty() || sent.contains(name) && sent.getInt(name, 0) == mark) return
+            // The end matters most when one is too long.
+            request(token, "POST", "log=${enc(name)}", text.toByteArray(Charsets.UTF_8).let { if (it.size > LOG) it.copyOfRange(it.size - LOG, it.size) else it })
+            sent.edit().putInt(name, mark).apply()
+        }
+        for (file in CallLogbook.folder(context).listFiles().orEmpty().sortedBy { it.name }) send(file.name.removeSuffix(".txt"), file.readText())
+        val lines = listOf(CallWatch.MODULE, "helper").flatMap { module ->
+            File(context.filesDir, "$module.log").takeIf { it.exists() }?.readLines().orEmpty().map { it.take(25) + " $module" + it.drop(25) }
+        }.sorted()
+        for (day in listOf(LocalDate.now().minusDays(1), LocalDate.now())) {
+            send("day-$day", lines.filter { it.startsWith(day.toString()) }.joinToString("\n"))
+        }
+    }
+
     private fun send(context: Context, token: String, file: File, stamp: String) {
         // Kept until the Mac has it all: made again it would differ by its date, and start from zero.
         val clean = File(context.cacheDir, "to-send-${file.name}")
@@ -99,6 +129,8 @@ object CallSender {
         val id = "id=${enc(file.nameWithoutExtension)}"
         val digest = MessageDigest.getInstance("SHA-256").digest(clean.readBytes()).joinToString("") { "%02x".format(it) }
         var answer = request(token, "GET", id)
+        val began = SystemClock.elapsedRealtime()
+        CallLogbook.add(context, stamp, "copying ${clean.length() / 1_024} KB, the Mac has ${answer.removePrefix("have ")}")
         RandomAccessFile(clean, "r").use { audio ->
             var restarts = 0
             while (answer != "stored") {
@@ -110,6 +142,7 @@ object CallSender {
                     request(token, "POST", "$id&offset=$have", piece)
                 } else {
                     // "have 0" after this means the Mac's copy did not match.
+                    if (restarts > 0) CallLogbook.add(context, stamp, "the Mac's copy did not match, starting over")
                     if (restarts++ == 2) {
                         clean.delete()
                         error("the copy on the Mac keeps coming out different")
@@ -120,6 +153,7 @@ object CallSender {
         }
         CallBook.update(context, stamp) { it.copy(sent = true, told = it.category == call.category) }
         ModuleLog.log(context, CallWatch.MODULE, "$stamp copied to the Mac")
+        CallLogbook.add(context, stamp, "copied to the Mac in ${(SystemClock.elapsedRealtime() - began) / 1_000} s")
         clean.delete()
     }
 

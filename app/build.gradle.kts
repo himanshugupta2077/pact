@@ -89,6 +89,7 @@ dependencies {
         require(tsship.isFile) { "Missing ${tsship.path}. Run tablet/tsship/build.sh first." }
         add("tabletImplementation", files(tsship))
     }
+    implementation(project(":recording"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

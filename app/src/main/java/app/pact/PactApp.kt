@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import app.pact.calls.CallWatch
+import app.pact.calls.RecorderApp
 import app.pact.data.EditLock
 import app.pact.data.FocusStore
 import app.pact.data.GroupRepository
@@ -174,10 +175,14 @@ open class PactApp : Application() {
         } else {
             stopService(relay)
         }
+        if (state[Module.CALLS] != true) scope.launch { RecorderApp.stop(this@PactApp) }
         if (state[Module.HELPER] != true) scope.launch { Helper.stop(this@PactApp) }
     }
 
     private val helperKick = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    private fun inCall(): Boolean = CallWatch.recording ||
+        getSystemService(android.media.AudioManager::class.java)?.mode != android.media.AudioManager.MODE_NORMAL
 
     /** Ask for a helper start soon (Wi-Fi joined, payment mode ended, a hotspot request). */
     fun kickHelper(reason: String) {
@@ -207,6 +212,7 @@ open class PactApp : Application() {
                         // Give Wi-Fi or adb a moment to settle after the event.
                         if (reason != null) delay(3_000)
                         runCatching { Helper.ensureRunning(this@PactApp, reason ?: "check") }
+                        if (modules.isOn(Module.CALLS)) runCatching { RecorderApp.ensureReady(this@PactApp, ::inCall) }
                     }
             }
         }

@@ -1,9 +1,14 @@
 package app.pact.helper
 
+import android.content.AttributionSource
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
+import android.os.Process
 import java.io.File
+import java.io.FileOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -59,10 +64,7 @@ object HelperMain {
                 "ping" -> "ok $apk"
                 "tether on" -> runCatching { tether(true) }.getOrElse { "failed: ${it.cause ?: it}" }
                 "tether off" -> runCatching { tether(false) }.getOrElse { "failed: ${it.cause ?: it}" }
-                "rec stop" -> CallRecorder.stop()
-                "rec discard" -> CallRecorder.discard()
-                "rec status" -> CallRecorder.status()
-                "rec mic" -> CallRecorder.micBlocks().ifEmpty { "ok" }
+                "recorder" -> runCatching { startRecorderApp() }.getOrElse { "failed: ${it.cause ?: it}" }
                 "exit" -> {
                     // Payment mode or a reinstall: save the call before going.
                     if (CallRecorder.isRecording) CallRecorder.stop()
@@ -73,7 +75,7 @@ object HelperMain {
                 else -> when {
                     command.startsWith("rec start ") -> recordTo(command.removePrefix("rec start "))
                     command.startsWith("rec caller ") -> runCatching { caller(command.removePrefix("rec caller ").toLong()) }.getOrElse { "failed: $it" }
-                    else -> "unknown"
+                    else -> CallRecorder.answer(command) ?: "unknown"
                 }
             }
             socket.outputStream.write("$reply\n".toByteArray())
@@ -85,7 +87,48 @@ object HelperMain {
     private fun recordTo(path: String): String {
         val file = File(path).canonicalFile
         if (!file.path.contains("/Android/data/app.pact/files/calls/")) return "refused: not Pact's folder"
-        return runCatching { CallRecorder.start(file.path) }.getOrElse { "failed: ${it.cause ?: it}" }
+        file.parentFile?.let { CallRecorder.finishLeftovers(it) }
+        val audio = File(file.path + ".aac")
+        return runCatching {
+            CallRecorder.start(shellContext, FileOutputStream(audio)) { ended ->
+                val words = ended.words()
+                if (!ended.keep) {
+                    audio.delete()
+                    words
+                } else {
+                    val target = File("${file.path}-${CallRecorder.fileLabel(ended.app.orEmpty())}.m4a")
+                    val kept = if (CallRecorder.wrap(audio, target)) target else audio
+                    // The file's own name in place of the app's.
+                    if (words.startsWith("failed")) "$words; kept ${kept.name}" else words.substringBeforeLast("saved ") + "saved ${kept.path}"
+                }
+            }
+        }.getOrElse { "failed: ${it.cause ?: it}" }.also { if (it != "recording" && it != "already recording") audio.delete() }
+    }
+
+    /**
+     * Starts the recorder app the one way that lets it hear calls (see its Run class). The `am`
+     * process only has to live until the app has its permissions, so it is ended after a while.
+     */
+    private fun startRecorderApp(): String {
+        run("pm", "grant", RecorderLink.PKG, "android.permission.RECORD_AUDIO").let { if (it.isNotBlank()) return "failed: ${it.take(200)}" }
+        val am = ProcessBuilder(
+            "app_process", "/system/bin", "com.android.commands.am.Am",
+            "instrument", "--no-hidden-api-checks", "-w", "${RecorderLink.PKG}/${RecorderLink.RUN}",
+        ).apply { environment()["CLASSPATH"] = "/system/framework/am.jar" }.redirectErrorStream(true).start()
+        // It says something only when it fails or ends.
+        if (am.waitFor(2, TimeUnit.SECONDS)) return "failed: " + am.inputStream.bufferedReader().readText().trim().replace('\n', ' ').take(300)
+        thread(isDaemon = true) {
+            Thread.sleep(15_000)
+            am.destroyForcibly()
+        }
+        return "started"
+    }
+
+    private fun run(vararg command: String): String {
+        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+        val text = process.inputStream.bufferedReader().readText()
+        process.waitFor(5, TimeUnit.SECONDS)
+        return text
     }
 
     /**
@@ -151,5 +194,25 @@ object HelperMain {
     private fun setField(o: Any, name: String, value: Any) {
         // Older or newer parcels may lack the field; the service fills it in then.
         runCatching { o.javaClass.getField(name).set(o, value) }
+    }
+
+    /** app_process has no app context: a system one that says it is the shell package. */
+    private val shellContext: Context by lazy {
+        if (android.os.Looper.getMainLooper() == null) {
+            @Suppress("DEPRECATION")
+            android.os.Looper.prepareMainLooper()
+        }
+        val threadClass = Class.forName("android.app.ActivityThread")
+        val activityThread = threadClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+        threadClass.getDeclaredField("sCurrentActivityThread").apply { isAccessible = true }.set(null, activityThread)
+        threadClass.getDeclaredField("mSystemThread").apply { isAccessible = true }.setBoolean(activityThread, true)
+        val system = threadClass.getDeclaredMethod("getSystemContext").invoke(activityThread) as Context
+        object : ContextWrapper(system) {
+            override fun getPackageName() = SHELL_PKG
+            override fun getOpPackageName() = SHELL_PKG
+            override fun getApplicationContext(): Context = this
+            override fun getAttributionSource(): AttributionSource =
+                AttributionSource.Builder(Process.myUid()).setPackageName(SHELL_PKG).build()
+        }
     }
 }
