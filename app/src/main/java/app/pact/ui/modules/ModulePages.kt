@@ -373,8 +373,14 @@ fun CodeToMacContent() {
 }
 
 @Composable
-fun CallsContent() {
+fun CallsContent(onOpenRecordings: () -> Unit) {
     val context = LocalContext.current
+    LinkRow("Recordings", onOpenRecordings)
+    Spacer(Modifier.height(16.dp))
+    Heading("Don't record")
+    Body("Calls with these people are left alone, on WhatsApp and the phone. Use the name as it is in your contacts. For a WhatsApp group, type the group's name: the phone isn't told who is in it.")
+    NotRecordedList()
+    Spacer(Modifier.height(24.dp))
     Heading("How it works")
     Body("When a call starts, in the Phone app or any other, Pact's helper records it until it ends. You are on the left channel and the other side on the right. A notification shows while it records, with Stop and Discard. If you mute yourself in the call app, your mic is still recorded here.")
     Body("Each recording is copied to the Mac, sorted into Work, Family, Friends or Other, and transcribed there. The phone keeps its copy.")
@@ -399,10 +405,6 @@ fun CallsContent() {
         }
         Spacer(Modifier.height(16.dp))
     }
-    Heading("Recordings")
-    val files = CallWatch.folder(context).listFiles { f -> f.name.endsWith(".m4a") }.orEmpty().sortedByDescending { it.name }
-    LogLines(files.take(20).map { "${it.nameWithoutExtension} · ${it.length() / 1024} KB" })
-    Spacer(Modifier.height(16.dp))
     Heading("Recent")
     LogLines(ModuleLog.tail(context, CallWatch.MODULE, 20))
 }

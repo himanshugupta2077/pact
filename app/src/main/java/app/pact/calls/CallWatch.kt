@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import app.pact.MainActivity
 import app.pact.PactApp
 import app.pact.R
 import app.pact.helper.CallRecorder
@@ -19,6 +20,7 @@ import app.pact.helper.Exits
 import app.pact.helper.Helper
 import app.pact.modules.Module
 import app.pact.util.ModuleLog
+import app.pact.widget.ScreenWidget
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -121,6 +123,12 @@ object CallWatch {
             CallLogbook.add(app, it, "call seen, ${CallLogbook.battery(app)}")
         }
         logSurroundings(app, stamp)
+        if (onList(app, stamp, null)) {
+            leaveAlone(app, stamp)
+            trying = null
+            CallBook.remove(app, stamp)
+            return null
+        }
         val folder = folder(app).apply { mkdirs() }
         val problem = startInApp(app, stamp, folder)?.let { first ->
             logChange(app, stamp, "recorder app", first)
@@ -246,6 +254,12 @@ object CallWatch {
                 alert(app, "Android is blocking your mic", "The recording has only the other side right now. Another app may be using the mic.")
             }
             val parts = reply.split(" ", limit = 5)
+            if (stamp != null && onList(app, stamp, parts.getOrNull(4).orEmpty().ifEmpty { null })) {
+                leaveAlone(app, stamp)
+                ask(app, "rec discard", 30_000)
+                kick.trySend(Unit)
+                return
+            }
             val seconds = parts.getOrNull(1)?.toLongOrNull() ?: 0L
             if (stamp != null) learn(app, stamp, parts.getOrNull(4).orEmpty())
             show(app, "Recording ${parts.getOrNull(4).orEmpty().ifEmpty { "this call" }}", "%d:%02d".format(seconds / 60, seconds % 60))
@@ -274,9 +288,13 @@ object CallWatch {
         blockedSince = 0
         blockTold = false
         remember(app)
+        if (reply == "discarded" && stamp != null) {
+            CallBook.remove(app, stamp)
+            CallLogbook.add(app, stamp, "result: discarded")
+        }
         // The recorder app wasn't there for this call, or not to its end: have it ready for the next.
         if (via == Via.HELPER || result.startsWith("the recorder app stopped")) app.kickHelper("a call ended")
-        if (stamp != null) {
+        if (stamp != null && reply != "discarded") {
             CallBook.update(app, stamp) { it.copy(mic = missing) }
             CallLogbook.add(app, stamp, "result: ${result.replace(folder(app).path + "/", "")}; your mic: ${mic ?: "not known"}; name ${if (CallBook.get(app, stamp).who.isEmpty()) "not seen" else "seen"} during the call")
             // An unanswered call is not worth a question.
@@ -316,8 +334,27 @@ object CallWatch {
         val known = CallBook.get(app, stamp)
         if (known.app == label && known.who.isNotEmpty()) return
         // Phone calls are looked up in the call log afterwards, which also has the number.
-        val who = known.who.ifEmpty { if (label == "Phone") "" else Caller.fromNotification(app, label).orEmpty() }
-        if (known.app != label || who != known.who) CallBook.update(app, stamp) { it.copy(app = label, who = who) }
+        val seen = if (label == "Phone" || known.who.isNotEmpty()) null else Caller.fromNotification(app, label)
+        val who = known.who.ifEmpty { seen?.who.orEmpty() }
+        if (known.app != label || who != known.who) CallBook.update(app, stamp) { it.copy(app = label, who = who, group = seen?.group ?: it.group) }
+    }
+
+    /** Whether the call that is on is with someone on the don't-record list, as far as its notification tells. */
+    private fun onList(app: PactApp, stamp: String, label: String?): Boolean {
+        val seen = Caller.fromNotification(app, label) ?: return false
+        logChange(app, stamp, "call notification", seen.shape + if (seen.group) " (a group)" else "")
+        return NotRecorded.covers(app, CallBook.startMs(stamp), seen.names)
+    }
+
+    /** Not a word on screen: the call simply isn't recorded. */
+    private fun leaveAlone(app: PactApp, stamp: String) {
+        skipCall = true
+        CallLogbook.add(app, stamp, "not recorded: they are on the don't-record list")
+        ModuleLog.log(app, MODULE, "not recorded: on the don't-record list")
+    }
+
+    fun dismissQuestion(context: Context, stamp: String) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(stamp, ASK_ID)
     }
 
     /** Asked once a person: which folder their calls go in on the Mac. */
@@ -329,8 +366,14 @@ object CallWatch {
         val note = Notification.Builder(context, CHANNEL_ASK)
             .setSmallIcon(R.drawable.ic_call_record)
             .setContentTitle("Who is ${call.who}?")
-            .setContentText("Their calls go in this folder on your Mac.")
+            .setContentText("Their calls go in this folder on your Mac. Tap to not record them.")
             .setAutoCancel(true)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context, 3, Intent(context, MainActivity::class.java).putExtra(ScreenWidget.EXTRA_OPEN, "recordings"),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
         for (category in listOf(CallCategory.FAMILY, CallCategory.FRIENDS, CallCategory.WORK)) {
             // The data makes each button's intent its own.
             val intent = Intent(context, CallReceiver::class.java).setAction(ACTION_CATEGORY)

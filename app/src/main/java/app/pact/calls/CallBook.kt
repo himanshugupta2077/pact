@@ -31,6 +31,9 @@ object CallBook {
         val asked: Boolean = false,
         /** The phone's call log was asked again, once. */
         val lookedUp: Boolean = false,
+        /** Your own words about it. */
+        val comment: String = "",
+        val group: Boolean = false,
     )
 
     private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm-ss")
@@ -50,6 +53,7 @@ object CallBook {
         return Call(
             stamp, o.optString("app"), o.optString("who"), o.optString("number"), o.optString("category"), o.optString("mic"),
             o.optBoolean("sent"), o.optBoolean("told"), o.optString("unfinished"), o.optBoolean("asked"), o.optBoolean("lookedUp"),
+            o.optString("comment"), o.optBoolean("group"),
         )
     }
 
@@ -58,12 +62,27 @@ object CallBook {
         val call = change(get(context, stamp))
         val o = JSONObject().put("app", call.app).put("who", call.who).put("number", call.number).put("category", call.category)
             .put("mic", call.mic).put("sent", call.sent).put("told", call.told).put("unfinished", call.skip).put("asked", call.asked).put("lookedUp", call.lookedUp)
+            .put("comment", call.comment).put("group", call.group)
         val file = File(folder(context), "$stamp.json")
         val part = File(file.path + ".part")
         part.writeText(o.toString())
         part.renameTo(file)
         return call
     }
+
+    fun exists(context: Context, stamp: String) = File(folder(context), "$stamp.json").exists()
+
+    @Synchronized
+    fun remove(context: Context, stamp: String) {
+        File(folder(context), "$stamp.json").delete()
+    }
+
+    /**
+     * A WhatsApp call Pact can't place: a group, whose members the phone isn't told, or no name at
+     * all. It could include someone on the don't-record list, so it isn't copied until it is sorted.
+     */
+    internal fun held(call: Call): Boolean = !call.sent && call.category.isEmpty() && (call.group || call.who.isEmpty()) &&
+        call.app.isNotEmpty() && call.app != "Phone" && WORK_APPS.none { call.app.contains(it, ignoreCase = true) }
 
     fun all(context: Context): List<Call> =
         folder(context).list().orEmpty().filter { it.endsWith(".json") }.map { get(context, it.removeSuffix(".json")) }.sortedByDescending { it.stamp }

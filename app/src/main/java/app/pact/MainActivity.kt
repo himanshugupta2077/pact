@@ -36,6 +36,7 @@ import app.pact.ui.modules.CodeToMacContent
 import app.pact.ui.modules.MacAlertsContent
 import app.pact.ui.modules.LimitsContent
 import app.pact.ui.modules.ModulePage
+import app.pact.ui.modules.RecordingsScreen
 import app.pact.ui.modules.ModulesScreen
 import app.pact.ui.modules.PaymentContent
 import app.pact.ui.modules.ProtectionContent
@@ -93,6 +94,7 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
         if (openRequest == ScreenWidget.OPEN_SCREEN_TIME && startDest == "home") {
             navController.navigate("screen-time") { launchSingleTop = true }
         }
+        if (openRequest == "recordings") navController.navigate("recordings") { launchSingleTop = true }
         if (openRequest != null) onOpened()
     }
 
@@ -166,6 +168,15 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
             OutboxScreen(onBack = { navController.popBackStack() })
         }
         composable(
+            route = "recordings",
+            enterTransition = { fadeIn(fade) + slideInHorizontally(tween(200)) { it / 12 } },
+            exitTransition = { fadeOut(tween(100)) },
+            popEnterTransition = { fadeIn(fade) },
+            popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 12 } },
+        ) {
+            RecordingsScreen(onBack = { navController.popBackStack() })
+        }
+        composable(
             route = "module/{id}",
             arguments = listOf(navArgument("id") { type = NavType.StringType }),
             enterTransition = { fadeIn(fade) + slideInHorizontally(tween(200)) { it / 12 } },
@@ -188,7 +199,7 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                     Module.HOTSPOT -> HotspotContent(app)
                     Module.MAC_ALERTS -> MacAlertsContent(app)
                     Module.CODE_TO_MAC -> CodeToMacContent()
-                    Module.CALLS -> CallsContent()
+                    Module.CALLS -> CallsContent(onOpenRecordings = { navController.navigate("recordings") { launchSingleTop = true } })
                     Module.SCREEN_TIME, Module.OUTBOX -> Unit
                 }
             }

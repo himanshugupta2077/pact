@@ -36,6 +36,7 @@ object CallSender {
         val app = context.applicationContext
         worker.execute {
             queued.set(false)
+            runCatching { sendDeletions(app) }.onFailure { ModuleLog.log(app, CallWatch.MODULE, "not deleted on the Mac yet: ${it.message ?: it.javaClass.simpleName}") }
             runCatching { sendAll(app) }.onFailure { ModuleLog.log(app, CallWatch.MODULE, "not copied: ${it.message ?: it.javaClass.simpleName}") }
             runCatching { sendLogs(app) }
         }
@@ -50,6 +51,7 @@ object CallSender {
             runCatching {
                 val file = files(app).firstOrNull { it.name.startsWith(stamp) } ?: return@runCatching
                 val call = identify(app, stamp, file)
+                if (letGo(app, call, file)) return@runCatching
                 CallLogbook.add(app, stamp, "caller ${if (call.who.isEmpty()) "not known" else "known"}, number ${if (call.number.isEmpty()) "not known" else "known"}, ${call.category.ifEmpty { "not sorted" }}")
                 ModuleLog.log(app, CallWatch.MODULE, "$stamp: caller ${if (call.who.isEmpty()) "not known" else "known"}, ${call.category.ifEmpty { "not sorted" }}")
                 val keys = CallBook.keys(call.who, call.number)
@@ -126,6 +128,10 @@ object CallSender {
             return ModuleLog.log(context, CallWatch.MODULE, "$stamp: ${file.name.drop(20)} was never finished, not copied")
         }
         val call = identify(context, stamp, file)
+        if (letGo(context, call, file)) return
+        // The call log can't be asked, so this may be someone on the list: it stays here for now.
+        if (call.app == "Phone" && call.who.isEmpty() && NotRecorded.all(context).isNotEmpty() && !Helper.isRunning(context)) return
+        if (CallBook.held(call) && NotRecorded.all(context).isNotEmpty()) return
         val id = "id=${enc(file.nameWithoutExtension)}"
         val digest = MessageDigest.getInstance("SHA-256").digest(clean.readBytes()).joinToString("") { "%02x".format(it) }
         var answer = request(token, "GET", id)
@@ -151,7 +157,9 @@ object CallSender {
                 }
             }
         }
-        CallBook.update(context, stamp) { it.copy(sent = true, told = it.category == call.category) }
+        // Deleted while it was being copied: the Mac is told next.
+        if (!file.exists()) return
+        CallBook.update(context, stamp) { it.copy(sent = true, told = same(it, call)) }
         ModuleLog.log(context, CallWatch.MODULE, "$stamp copied to the Mac")
         CallLogbook.add(context, stamp, "copied to the Mac in ${(SystemClock.elapsedRealtime() - began) / 1_000} s")
         clean.delete()
@@ -160,7 +168,39 @@ object CallSender {
     private fun tell(context: Context, token: String, file: File, stamp: String) {
         val call = CallBook.get(context, stamp)
         request(token, "POST", "id=${enc(file.nameWithoutExtension)}&about=1", about(call))
-        CallBook.update(context, stamp) { it.copy(told = it.category == call.category) }
+        if (file.exists()) CallBook.update(context, stamp) { it.copy(told = same(it, call)) }
+    }
+
+    /** What the Mac was told is still so. */
+    private fun same(now: CallBook.Call, told: CallBook.Call) = now.category == told.category && now.comment == told.comment
+
+    /** Deletes a call with someone on the don't-record list, found out after it ended. */
+    private fun letGo(context: Context, call: CallBook.Call, file: File): Boolean {
+        if (call.sent || !NotRecorded.covers(context, CallBook.startMs(call.stamp), listOf(call.who), call.number)) return false
+        CallShelf.drop(context, call.stamp, file)
+        CallLogbook.add(context, call.stamp, "deleted: they are on the don't-record list")
+        ModuleLog.log(context, CallWatch.MODULE, "${call.stamp} deleted: on the don't-record list")
+        return true
+    }
+
+    // Deleted here, so gone from the Mac too
+
+    private fun deletions(context: Context) = context.getSharedPreferences("pact_call_deletions", Context.MODE_PRIVATE)
+
+    /** Remembers to delete [id] on the Mac, which may be asleep for a while. */
+    @Synchronized
+    fun forget(context: Context, id: String) {
+        deletions(context).edit().putBoolean(id, true).commit()
+    }
+
+    private fun sendDeletions(context: Context) {
+        val waiting = deletions(context)
+        for (id in waiting.all.keys.sorted()) {
+            val token = MacAlert.token(context) ?: return
+            val answer = request(token, "POST", "id=${enc(id)}&delete=1", ByteArray(0))
+            waiting.edit().remove(id).commit()
+            ModuleLog.log(context, CallWatch.MODULE, "${id.take(19)} on the Mac: $answer")
+        }
     }
 
     /** Fills in what is still missing: the app from the file's name, and who from the phone's call log. */
@@ -187,6 +227,8 @@ object CallSender {
             if (call.who.isNotEmpty()) put("who", call.who)
             if (call.category.isNotEmpty()) put("category", call.category)
             if (call.mic.isNotEmpty()) put("mic", call.mic)
+            // Empty too, so a comment taken away goes there as well.
+            put("comment", call.comment)
         }.toString().toByteArray(Charsets.UTF_8)
 
     private fun enc(text: String) = URLEncoder.encode(text, "UTF-8")
