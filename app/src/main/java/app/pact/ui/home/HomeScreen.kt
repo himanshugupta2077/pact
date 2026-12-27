@@ -2,11 +2,13 @@ package app.pact.ui.home
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,17 +20,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -60,21 +64,30 @@ import app.pact.enforce.KillSwitch
 import app.pact.life.Area
 import app.pact.life.DateSync
 import app.pact.life.Dates
+import app.pact.life.Finance
+import app.pact.life.FinanceSync
+import app.pact.life.Finances
+import app.pact.life.Health
 import app.pact.life.ImportantDate
-import app.pact.life.Repeat
+import app.pact.life.Money
 import app.pact.life.Ring
-import app.pact.life.Upcoming
+import app.pact.ui.finance.FundBar
+import app.pact.ui.finance.HealthPill
+import app.pact.ui.finance.asOfLine
+import app.pact.ui.finance.healthColor
 import app.pact.ui.theme.Amber
 import app.pact.ui.theme.Calm
 import app.pact.ui.theme.Danger
-import app.pact.ui.theme.Paper
 import app.pact.ui.theme.Rust
+import app.pact.ui.theme.Sage
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 /** The gear: blue while the payment switch has things off on purpose, red when something is really missing. */
 enum class GearState { FINE, PAYMENT, MISSING }
@@ -92,22 +105,39 @@ fun soonColor(daysLeft: Int): Color = when {
     else -> Color(0xFF8A8276)
 }
 
-/** "Sat 2 Jan · Job · every year"; without the part of life when [area] is off. */
-fun dateLine(date: ImportantDate, on: LocalDate, today: LocalDate, area: Boolean = true): String = listOfNotNull(
-    Dates.day(on, today),
-    date.area.label.takeIf { area },
-    date.repeat.takeIf { it != Repeat.NEVER }?.label?.lowercase(),
-).joinToString(" · ")
+/**
+ * What is on the right of a reminder's row: its time when it rings today, otherwise how long is
+ * left. The number and its word, as [Dates.timeLeft] gives them.
+ */
+fun ringLeft(ring: Ring, today: LocalDate): Pair<String, String> {
+    val days = ChronoUnit.DAYS.between(today, ring.at.toLocalDate()).toInt()
+    return if (days <= 0 || ring.rang) "" to Dates.clock(ring.at.toLocalTime()) else Dates.timeLeft(days)
+}
 
-/** "Tomorrow · every week": when a reminder next rings, beside its time. */
-fun ringLine(ring: Ring, today: LocalDate): String = listOfNotNull(
-    Dates.dayWord(ring.at.toLocalDate(), today),
-    ring.date.repeat.takeIf { it != Repeat.NEVER }?.label?.lowercase(),
-).joinToString(" · ")
+/** One line of the dates cube. [daysLeft] is null for a reminder that already rang today. */
+data class HomeRow(val id: String, val title: String, val left: Pair<String, String>, val daysLeft: Int?, val reminder: Boolean)
 
 /**
- * What Pact opens on: a dashboard of what matters. The important dates and the reminders share
- * the page; each takes its part of the room and scrolls inside it.
+ * The dates and the reminders as one list, the nearest first: a reminder is a date with a time.
+ * A day comes before the times in it. Reminders that rang today and won't again are last.
+ */
+fun homeRows(all: List<ImportantDate>, now: LocalDateTime, area: Area? = null): List<HomeRow> {
+    val today = now.toLocalDate()
+    val shown = all.filter { area == null || it.area == area }
+    val rings = Dates.rings(shown.filter { it.isReminder }, now)
+    val coming = Dates.upcoming(shown.filter { !it.isReminder }, today).map {
+        it.on.atStartOfDay() to HomeRow(it.date.id, it.date.title, Dates.timeLeft(it.daysLeft), it.daysLeft, reminder = false)
+    } + rings.filter { !it.rang }.map {
+        it.at to HomeRow(it.date.id, it.date.title, ringLeft(it, today), ChronoUnit.DAYS.between(today, it.at.toLocalDate()).toInt(), reminder = true)
+    }
+    return coming.sortedBy { it.first }.map { it.second } +
+        rings.filter { it.rang }.map { HomeRow(it.date.id, it.date.title, ringLeft(it, today), null, reminder = true) }
+}
+
+/**
+ * What Pact opens on: a dashboard of what matters, in two cubes. The important dates (with the
+ * reminders inside) take the top half or more; finance takes what it needs, up to half. Each
+ * shows the short form: a name and how much time or money is left. The rest is one tap in.
  */
 @Composable
 fun HomeScreen(
@@ -117,6 +147,7 @@ fun HomeScreen(
     onOpenDate: (String) -> Unit,
     onNewDate: () -> Unit,
     onNewReminder: () -> Unit,
+    onOpenFinance: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as PactApp
@@ -126,14 +157,16 @@ fun HomeScreen(
     val today = now.toLocalDate()
     var unsentSince by remember { mutableLongStateOf(DateSync.unsentSince(context)) }
     val all by app.dates.dates.collectAsStateWithLifecycle()
-    val dates = remember(all) { all.filter { !it.isReminder } }
-    val reminders = remember(all) { all.filter { it.isReminder } }
+    val finance by app.finance.finance.collectAsStateWithLifecycle()
     LifecycleResumeEffect(Unit) {
         killOn = KillSwitch.isOn(context)
         now = LocalDateTime.now()
         unsentSince = DateSync.unsentSince(context)
-        // Picks up dates the Mac left since the last look.
-        app.scope.launch { runCatching { DateSync.run(app) } }
+        // Picks up what the Mac left since the last look: dates, and newer finance numbers.
+        app.scope.launch {
+            runCatching { DateSync.run(app) }
+            runCatching { FinanceSync.run(app) }
+        }
         onPauseOrDispose { }
     }
     Column(
@@ -166,91 +199,107 @@ fun HomeScreen(
                 )
             }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             val room = maxHeight
-            Column {
-                // The dates take the room the reminders leave. The reminders are as tall as they
-                // need to be, up to a share of the page; with no dates, the page is theirs.
-                DatesSection(
-                    all = dates,
-                    today = today,
-                    unsentSince = unsentSince,
-                    onOpenDate = onOpenDate,
-                    onNewDate = onNewDate,
-                    modifier = if (dates.isEmpty()) Modifier else Modifier.weight(1f),
-                )
-                RemindersSection(
-                    all = reminders,
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DatesCube(
+                    all = all,
                     now = now,
+                    unsentSince = unsentSince,
                     onOpen = onOpenDate,
-                    onNew = onNewReminder,
-                    modifier = when {
-                        reminders.isEmpty() -> Modifier
-                        dates.isEmpty() -> Modifier.weight(1f)
-                        else -> Modifier.heightIn(max = room * REMINDERS_SHARE)
-                    },
+                    onNewDate = onNewDate,
+                    onNewReminder = onNewReminder,
+                    modifier = Modifier.weight(1f),
                 )
+                FinanceCube(finance, today, onOpenFinance, Modifier.heightIn(max = room * FINANCE_SHARE))
             }
         }
     }
 }
 
-/** The most of the page the reminders take when there are dates too. */
-private const val REMINDERS_SHARE = 0.45f
+/** The most of the page finance takes; the dates have the rest, so half or more. */
+private const val FINANCE_SHARE = 0.5f
 
 private fun prefs(context: Context) = context.getSharedPreferences("pact_dates", Context.MODE_PRIVATE)
 
+/** One block of the dashboard. */
 @Composable
-private fun DatesSection(
+private fun Cube(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        content = content,
+    )
+}
+
+/** A cube's name, with what belongs beside it on the right. */
+@Composable
+private fun CubeTitle(title: String, end: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+        end()
+    }
+}
+
+/**
+ * The important dates, reminders among them: for each, its name and how long is left.
+ * Everything else about one (the day, the repeat, the note) is on its own page.
+ */
+@Composable
+private fun DatesCube(
     all: List<ImportantDate>,
-    today: LocalDate,
+    now: LocalDateTime,
     unsentSince: Long,
-    onOpenDate: (String) -> Unit,
+    onOpen: (String) -> Unit,
     onNewDate: () -> Unit,
+    onNewReminder: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    // The filter stays as he left it.
-    var area by remember { mutableStateOf(Area.byId(prefs(context).getString("area", null))) }
+    val today = now.toLocalDate()
+    // The filter stays as he left it, and is offered only when there are two parts of life to tell apart.
+    var picked by remember { mutableStateOf(Area.byId(prefs(context).getString("area", null))) }
+    val mixed = all.any { it.area != all.first().area }
+    val area = picked.takeIf { mixed }
     var pastOpen by rememberSaveable { mutableStateOf(false) }
-    val upcoming = remember(all, today, area) { Dates.upcoming(all, today, area) }
+    var adding by remember { mutableStateOf(false) }
+    val rows = remember(all, now, area) { homeRows(all, now, area) }
     val past = remember(all, today, area) { Dates.past(all, today, area) }
-    // The part of life is on a row only when the rows differ in it: it is the first thing a
-    // narrow row would otherwise cut the repeat for.
-    val mixed = area == null && all.any { it.area != all.first().area }
 
-    Column(modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Important dates",
-                style = MaterialTheme.typography.headlineMedium,
-                color = scheme.onBackground,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onNewDate) {
-                Icon(Icons.Outlined.Add, contentDescription = "Add a date", tint = Rust)
+    Cube(modifier) {
+        CubeTitle("Important dates") {
+            Box {
+                IconButton(onClick = { adding = true }) {
+                    Icon(Icons.Outlined.Add, contentDescription = "Add a date or a reminder", tint = Rust)
+                }
+                DropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
+                    AddChoice("A date", "A birthday, a deadline, a renewal") {
+                        adding = false
+                        onNewDate()
+                    }
+                    AddChoice("A reminder", "Something to do at a time") {
+                        adding = false
+                        onNewReminder()
+                    }
+                }
             }
         }
-        if (all.isEmpty()) {
-            NoDatesYet(onNewDate)
-            return@Column
-        }
-        Row(
-            modifier = Modifier.padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val counts = remember(all, today) {
+        if (mixed) Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val counts = remember(all) {
                 (listOf<Area?>(null) + Area.entries).associateWith { a -> all.count { a == null || it.area == a } }
             }
             for (choice in listOf<Area?>(null) + Area.entries) {
                 FilterChip(
                     selected = area == choice,
                     onClick = {
-                        area = choice
+                        picked = choice
                         prefs(context).edit().putString("area", choice?.id).apply()
                     },
                     label = { Text("${choice?.label ?: "All"} ${counts[choice]}") },
@@ -261,54 +310,29 @@ private fun DatesSection(
                 )
             }
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        ) {
-            if (upcoming.isEmpty()) item {
-                Text(
-                    "Nothing coming up${area?.let { " under ${it.label}" } ?: ""}.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
+        LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+            if (rows.isEmpty()) item(key = "nothing") {
+                Hint(
+                    when {
+                        all.isEmpty() -> "Birthdays, deadlines, renewals, and things to do at a time. Tap + to add the first."
+                        else -> "Nothing coming up${area?.let { " under ${it.label}" } ?: ""}."
+                    },
                 )
             }
-            upcoming.firstOrNull()?.let { next ->
-                item(key = "next") {
-                    NextDate(next, today, mixed, onClick = { onOpenDate(next.date.id) })
-                    Spacer(Modifier.height(12.dp))
-                }
-            }
-            val rest = upcoming.drop(1)
-            itemsIndexed(rest, key = { _, it -> it.date.id }) { i, item ->
-                DateRow(
-                    title = item.date.title,
-                    line = dateLine(item.date, item.on, today, mixed),
-                    note = item.date.note,
-                    daysLeft = item.daysLeft,
-                    first = i == 0,
-                    last = i == rest.lastIndex,
-                    onClick = { onOpenDate(item.date.id) },
-                )
+            itemsIndexed(rows, key = { _, it -> it.id }) { i, row ->
+                // One that rang and won't again is as quiet as a past date.
+                ThingRow(row.title, row.left, row.daysLeft?.let { soonColor(it) }, hollow = row.reminder, divider = i > 0) { onOpen(row.id) }
             }
             if (past.isNotEmpty()) {
-                item(key = "past") { PastToggle(past.size, pastOpen, "dates") { pastOpen = !pastOpen } }
+                item(key = "past") { PastToggle(past.size, pastOpen) { pastOpen = !pastOpen } }
                 if (pastOpen) itemsIndexed(past, key = { _, it -> "past-" + it.id }) { i, date ->
-                    DateRow(
-                        title = date.title,
-                        line = dateLine(date, date.date, today, mixed),
-                        note = date.note,
-                        daysLeft = null,
-                        first = i == 0,
-                        last = i == past.lastIndex,
-                        onClick = { onOpenDate(date.id) },
-                    )
+                    ThingRow(date.title, "" to Dates.day(date.date, today), null, hollow = date.isReminder, divider = i > 0) { onOpen(date.id) }
                 }
             }
             // Quiet unless a day has gone by with changes that exist only on this phone.
             if (unsentSince > 0L && System.currentTimeMillis() - unsentSince > 24 * 3_600_000L) item(key = "unsent") {
                 val since = Instant.ofEpochMilli(unsentSince).atZone(ZoneId.systemDefault()).toLocalDate()
-                Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Amber))
                     Spacer(Modifier.size(10.dp))
                     Text(
@@ -322,275 +346,180 @@ private fun DatesSection(
     }
 }
 
-/** The reminders: things to do at a time, the next to ring first. */
+/** One thing the + can add, with a line on what it is for. */
 @Composable
-private fun RemindersSection(
-    all: List<ImportantDate>,
-    now: LocalDateTime,
-    onOpen: (String) -> Unit,
-    onNew: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val today = now.toLocalDate()
-    var pastOpen by rememberSaveable { mutableStateOf(false) }
-    val rings = remember(all, now) { Dates.rings(all, now) }
-    val past = remember(all, today) { Dates.past(all, today) }
+private fun AddChoice(title: String, hint: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        onClick = onClick,
+    )
+}
 
-    Column(modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Reminders",
-                style = MaterialTheme.typography.headlineMedium,
-                color = scheme.onBackground,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onNew) {
-                Icon(Icons.Outlined.Add, contentDescription = "Add a reminder", tint = Rust)
-            }
+/**
+ * Money at a glance: one verdict, the emergency fund against its goal, and three numbers. The
+ * page behind it has the rest. Numbers come from the Mac; with none yet, it says so.
+ */
+@Composable
+private fun FinanceCube(finance: Finance?, today: LocalDate, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val verdict = finance?.let(Finances::verdict)
+    Cube(modifier, onClick = onOpen) {
+        CubeTitle("Finance") {
+            verdict?.let { HealthPill(it.health, Modifier.padding(end = 12.dp)) }
         }
-        if (all.isEmpty()) {
-            Text(
-                "Things to do at a time: a call, a bill, a wish at midnight.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 24.dp),
-            )
-            return@Column
+        if (finance == null) {
+            Hint("No numbers yet. They come from the Mac after a statement check; nothing is typed here.")
+            Spacer(Modifier.height(8.dp))
+            return@Cube
         }
-        LazyColumn(
-            // Only as tall as its rows, so a short list doesn't hold room the dates could use.
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        ) {
-            if (rings.isEmpty()) item {
-                Text(
-                    "Nothing left to ring.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                )
-            }
-            itemsIndexed(rings, key = { _, it -> it.date.id }) { i, ring ->
-                DateRow(
-                    title = ring.date.title,
-                    line = ringLine(ring, today),
-                    note = ring.date.note,
-                    // One that rang and won't again is as quiet as a past date.
-                    daysLeft = if (ring.rang) null else ChronoUnit.DAYS.between(today, ring.at.toLocalDate()).toInt(),
-                    first = i == 0,
-                    last = i == rings.lastIndex,
-                    onClick = { onOpen(ring.date.id) },
-                    trailing = Dates.clock(ring.at.toLocalTime()),
-                )
-            }
-            if (past.isNotEmpty()) {
-                item(key = "past") { PastToggle(past.size, pastOpen, "reminders") { pastOpen = !pastOpen } }
-                if (pastOpen) itemsIndexed(past, key = { _, it -> "past-" + it.id }) { i, date ->
-                    DateRow(
-                        title = date.title,
-                        line = Dates.day(date.date, today),
-                        note = date.note,
-                        daysLeft = null,
-                        first = i == 0,
-                        last = i == past.lastIndex,
-                        onClick = { onOpen(date.id) },
-                        trailing = date.time?.let { Dates.clock(it) },
-                    )
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+            verdict?.let { Text(it.reason, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant) }
+            finance.emergency?.let { fund ->
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("EMERGENCY FUND", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Amount(Money.short(fund.balance), " of ${Money.short(fund.goal)}")
                 }
+                Spacer(Modifier.height(4.dp))
+                FundBar(fund, healthColor(Finances.verdict(Finance(emergency = fund))?.health ?: Health.NORMAL))
+                Spacer(Modifier.height(6.dp))
+            }
+            finance.savings?.let { MoneyRow("Cash after bills", Money.short(it.free), valueColor = Danger.takeIf { _ -> it.free < 0 }) }
+            finance.investments?.let {
+                val gain = (if (it.gain > 0) "+" else "") + Money.short(it.gain)
+                MoneyRow("Investments", Money.short(it.worth), note = gain.takeIf { _ -> it.gain != 0L }, noteColor = if (it.gain < 0) Danger else Sage)
+            }
+            finance.budget?.let {
+                val left = it.left(YearMonth.from(today))
+                MoneyRow(if (left < 0) "Short each month" else "Left to save a month", Money.short(abs(left)), valueColor = Danger.takeIf { left < 0 })
+            }
+            Finances.planned(finance).firstOrNull()?.let {
+                MoneyRow("Next: ${it.name}", Money.short(it.amount), note = it.month?.let { m -> Finances.month(m, today) })
+            }
+            asOfLine(finance, today).takeIf { it.isNotEmpty() }?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = MaterialTheme.typography.labelSmall, color = if (Finances.old(finance, today)) Amber else scheme.onSurfaceVariant)
             }
         }
     }
 }
 
-/** "Past 3": opens and closes the ones that are over. */
+/** "₹20k of ₹1.5L": the number that matters, then what it is measured against. */
 @Composable
-private fun PastToggle(count: Int, open: Boolean, what: String, onToggle: () -> Unit) {
+private fun Amount(strong: String, rest: String = "", color: Color? = null) {
+    val scheme = MaterialTheme.colorScheme
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = color ?: scheme.onBackground)) { append(strong) }
+            append(rest)
+        },
+        style = MaterialTheme.typography.bodyLarge,
+        color = scheme.onSurfaceVariant,
+        maxLines = 1,
+    )
+}
+
+/** One number of the finance cube: what it is, a small note, and the amount. */
+@Composable
+private fun MoneyRow(label: String, value: String, note: String? = null, noteColor: Color? = null, valueColor: Color? = null) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (note != null) {
+            Text(note, style = MaterialTheme.typography.bodyMedium, color = noteColor ?: scheme.onSurfaceVariant, maxLines = 1)
+            Spacer(Modifier.size(10.dp))
+        }
+        Amount(value, color = valueColor)
+    }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+    )
+}
+
+/** "Past 3": opens and closes the dates and reminders that are over. */
+@Composable
+private fun PastToggle(count: Int, open: Boolean, onToggle: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
-            .padding(top = 12.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onToggle)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Past $count",
-            style = MaterialTheme.typography.labelLarge,
+            "PAST $count",
+            style = MaterialTheme.typography.labelSmall,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         Icon(
             if (open) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-            contentDescription = if (open) "Hide past $what" else "Show past $what",
+            contentDescription = if (open) "Hide what is past" else "Show what is past",
             tint = scheme.onSurfaceVariant,
         )
     }
 }
 
-@Composable
-private fun NoDatesYet(onNewDate: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
-        Text(
-            "Birthdays, deadlines, renewals: the days I don't want to arrive unprepared for.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = scheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(20.dp))
-        Button(
-            onClick = onNewDate,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Rust, contentColor = Paper),
-        ) {
-            Text("Add the first date", color = Paper)
-        }
-    }
-}
-
-/** The next date, large: the day count is the one thing to read from across the room. */
-@Composable
-private fun NextDate(next: Upcoming, today: LocalDate, area: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val soon = next.daysLeft <= 1
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(scheme.surface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(soonColor(next.daysLeft)))
-            Spacer(Modifier.size(8.dp))
-            Text("NEXT", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                if (next.daysLeft > 1) next.daysLeft.toString() else Dates.countdown(next.daysLeft),
-                style = MaterialTheme.typography.displayLarge,
-                color = if (soon) Rust else scheme.onBackground,
-            )
-            if (next.daysLeft > 1) {
-                Text(
-                    "days",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp, bottom = 9.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(next.date.title, style = MaterialTheme.typography.titleLarge, color = scheme.onBackground)
-        Spacer(Modifier.height(2.dp))
-        Text(dateLine(next.date, next.on, today, area), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-        if (next.date.note.isNotBlank()) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                next.date.note.trim(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onBackground,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
 /**
- * One date or reminder in a list. [daysLeft] is null for one that is over. On the right is the
- * count of days, or [trailing] when given (a reminder's time).
+ * One date or reminder: its name and, on the right, how long is left ([left] is the number and
+ * its word; with no number the word stands alone). [dot] is null for one that is over. A
+ * reminder's dot is a ring, which is all that sets it apart here.
  */
 @Composable
-private fun DateRow(
-    title: String,
-    line: String,
-    note: String,
-    daysLeft: Int?,
-    first: Boolean,
-    last: Boolean,
-    onClick: () -> Unit,
-    trailing: String? = null,
-) {
+private fun ThingRow(title: String, left: Pair<String, String>, dot: Color?, hollow: Boolean, divider: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val top = if (first) 20.dp else 0.dp
-    val bottom = if (last) 20.dp else 0.dp
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
-            .background(scheme.surface)
-            .clickable(onClick = onClick),
-    ) {
-        if (!first) {
-            Box(Modifier.padding(start = 44.dp).fillMaxWidth().height(1.dp).background(scheme.outlineVariant))
-        }
+    val (number, word) = left
+    val color = dot ?: scheme.outlineVariant
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        if (divider) Box(Modifier.padding(start = 42.dp, end = 20.dp).fillMaxWidth().height(1.dp).background(scheme.outlineVariant))
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Box(
-                Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(if (daysLeft == null) scheme.outlineVariant else soonColor(daysLeft)),
+            Box(Modifier.size(8.dp).then(if (hollow) Modifier.border(1.5.dp, color, CircleShape) else Modifier.clip(CircleShape).background(color)))
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (dot == null) scheme.onSurfaceVariant else scheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (daysLeft == null) scheme.onSurfaceVariant else scheme.onBackground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // Cut with dots, never by dropping a whole word: "every" alone reads wrong.
-                Text(
-                    line,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (note.isNotBlank()) {
-                    Text(
-                        note.trim().lineSequence().first(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (trailing != null) {
-                Text(
-                    trailing,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (daysLeft == null) scheme.onSurfaceVariant else scheme.onBackground,
-                    maxLines = 1,
-                )
-            } else if (daysLeft != null) {
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = scheme.onBackground)) {
-                            append(if (daysLeft > 1) daysLeft.toString() else Dates.countdown(daysLeft))
-                        }
-                        if (daysLeft > 1) append(" days")
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
+            Text(
+                buildAnnotatedString {
+                    if (number.isEmpty()) {
+                        if (dot == null) append(word)
+                        else withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = scheme.onBackground)) { append(word) }
+                    } else {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = scheme.onBackground)) { append(number) }
+                        append(" $word")
+                    }
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
     }
 }

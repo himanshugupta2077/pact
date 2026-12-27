@@ -58,29 +58,54 @@ class DashboardLinesTest {
     }
 
     @Test
-    fun `a date's line and when it is`() {
+    fun `when a date is, on its own page`() {
         val birthday = ImportantDate("a", "Asha's birthday", LocalDate.parse("2020-01-12"), Area.PERSONAL, Repeat.YEARLY)
-        assertEquals("Tue 12 Jan · Personal · every year", dateLine(birthday, birthday.next(today)!!, today))
-        assertEquals("when every row is the same part of life", "Tue 12 Jan · every year", dateLine(birthday, birthday.next(today)!!, today, area = false))
         assertEquals("next in 2 days, Tue 12 Jan", whenLine(birthday, today))
         val filing = ImportantDate("b", "Tax filing", LocalDate.parse("2027-01-11"), Area.JOB)
-        assertEquals("Mon 11 Jan · Job", dateLine(filing, filing.date, today))
         assertEquals("tomorrow", whenLine(filing, today))
         assertEquals("today", whenLine(filing.copy(date = today), today))
         assertEquals("passed", whenLine(filing.copy(date = today.minusDays(3)), today))
     }
 
     @Test
-    fun `a reminder's line, and how a new one starts`() {
+    fun `what a reminder's row says, and how a new one starts`() {
         val read = ImportantDate("r", "Read", today, repeat = Repeat.DAILY, time = LocalTime.of(23, 0))
-        assertEquals("Today · every day", ringLine(Ring(read, today.atTime(23, 0), false), today))
-        assertEquals("Tomorrow · every day", ringLine(Ring(read, today.plusDays(1).atTime(23, 0), false), today))
-        assertEquals("Fri 15 Jan", ringLine(Ring(read.copy(repeat = Repeat.NEVER), today.plusDays(5).atTime(23, 0), false), today))
+        assertEquals("today, its time", "" to "11:00 pm", ringLeft(Ring(read, today.atTime(23, 0), false), today))
+        assertEquals("" to "Tomorrow", ringLeft(Ring(read, today.plusDays(1).atTime(23, 0), false), today))
+        assertEquals("5" to "days", ringLeft(Ring(read, today.plusDays(5).atTime(23, 0), false), today))
+        assertEquals("one that rang keeps its time", "" to "11:00 pm", ringLeft(Ring(read, today.minusDays(1).atTime(23, 0), true), today))
         val fresh = newReminder("n", LocalDateTime.parse("2027-01-10T15:20"))
         assertEquals(LocalTime.of(16, 0), fresh.time)
         assertEquals(today, fresh.date)
         val late = newReminder("n", LocalDateTime.parse("2027-01-10T23:40"))
         assertEquals("after eleven at night it is tomorrow's first hour", today.plusDays(1).atTime(0, 0), late.date.atTime(late.time))
+    }
+
+    @Test
+    fun `dates and reminders are one list, the nearest first`() {
+        val now = LocalDateTime.parse("2027-01-10T15:00")
+        fun reminder(title: String, on: LocalDate, time: String, repeat: Repeat = Repeat.NEVER) =
+            ImportantDate(title, title, on, repeat = repeat, remindDays = emptyList(), time = LocalTime.parse(time))
+        val all = listOf(
+            ImportantDate("Tax filing", "Tax filing", today.plusDays(1), Area.JOB),
+            ImportantDate("Asha's birthday", "Asha's birthday", LocalDate.parse("2020-03-12"), repeat = Repeat.YEARLY),
+            ImportantDate("Old one", "Old one", today.minusDays(4)),
+            reminder("Read", today.minusDays(9), "23:00", Repeat.DAILY),
+            reminder("Call the bank", today, "10:00"),
+            reminder("Pay the rent", today.plusDays(1), "09:30"),
+        )
+        assertEquals(
+            listOf(
+                HomeRow("Read", "Read", "" to "11:00 pm", 0, reminder = true),
+                HomeRow("Tax filing", "Tax filing", "" to "Tomorrow", 1, reminder = false),
+                HomeRow("Pay the rent", "Pay the rent", "" to "Tomorrow", 1, reminder = true),
+                HomeRow("Asha's birthday", "Asha's birthday", "2" to "months", 61, reminder = false),
+                // Rang this morning and doesn't come back: last, and quiet.
+                HomeRow("Call the bank", "Call the bank", "" to "10:00 am", null, reminder = true),
+            ),
+            homeRows(all, now),
+        )
+        assertEquals(listOf("Tax filing"), homeRows(all, now, Area.JOB).map { it.title })
     }
 
     @Test

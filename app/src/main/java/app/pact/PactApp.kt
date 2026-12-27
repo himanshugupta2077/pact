@@ -34,6 +34,8 @@ import app.pact.hotspot.RelayService
 import app.pact.life.DateBook
 import app.pact.life.DateReminders
 import app.pact.life.DateSync
+import app.pact.life.FinanceStore
+import app.pact.life.FinanceSync
 import app.pact.modules.Module
 import app.pact.modules.Modules
 import app.pact.ship.AllDevices
@@ -84,6 +86,9 @@ open class PactApp : Application() {
             dateKick.trySend(Unit)
         }
     }
+    /** The finance cube's numbers, as last fetched from the server. */
+    val finance by lazy { FinanceStore(java.io.File(filesDir, "life/finance.json")) }
+
     private val dateKick = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
     /** The tablet build has no hotspot to share and no Mac to serve. */
@@ -181,6 +186,7 @@ open class PactApp : Application() {
             runCatching { DateReminders.arm(this@PactApp) }
             while (isActive) {
                 runCatching { DateSync.run(this@PactApp) }
+                runCatching { FinanceSync.run(this@PactApp) }
                 // After a change, wait until the typing has stopped. Otherwise look again now and then: the Mac may have left dates.
                 if (kotlinx.coroutines.withTimeoutOrNull(15 * 60_000L) { dateKick.receive() } != null) delay(20_000)
             }

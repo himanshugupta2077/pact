@@ -96,6 +96,14 @@ class ImportantDateTest {
     }
 
     @Test
+    fun `how much time is left, in the unit that says something`() {
+        assertEquals(
+            listOf("" to "Today", "" to "Tomorrow", "2" to "days", "59" to "days", "2" to "months", "8" to "months", "12" to "months", "23" to "months", "2" to "years", "5" to "years"),
+            listOf(0, 1, 2, 59, 60, 240, 365, 699, 700, 1826).map { Dates.timeLeft(it) },
+        )
+    }
+
+    @Test
     fun `how a time reads`() {
         assertEquals(listOf("11:30 pm", "9:00 am", "12:05 am", "12:00 pm"), listOf("23:30", "09:00", "00:05", "12:00").map { Dates.clock(LocalTime.parse(it)) })
         assertEquals("1 day before · 11:30 pm", Dates.leadLine(Lead(1, LocalTime.of(23, 30))))

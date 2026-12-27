@@ -399,13 +399,25 @@ def print_report(report: dict, summary: dict | None, json_mode: bool) -> None:
         )
 
 
+def send_finance() -> None:
+    """The finance cube's numbers ride along; the screen time upload never waits on them."""
+    try:
+        import life_push
+
+        note = life_push.push()
+    except Exception as error:  # noqa: BLE001
+        note = f"finance: not sent ({error.__class__.__name__})"
+    if note:
+        print(note)
+
+
 def install_agent() -> None:
     # LaunchAgents cannot read ~/Documents (macOS privacy). Run a copy
     # from Application Support, refreshed whenever --install is used.
     src = Path(__file__).resolve().parent
     dest = Path.home() / "Library" / "Application Support" / "pact-aw"
     dest.mkdir(parents=True, exist_ok=True)
-    for name in ("aw_ship.py", "aw_usage.py", "context.py"):
+    for name in ("aw_ship.py", "aw_usage.py", "context.py", "life_push.py"):
         (dest / name).write_text((src / name).read_text(encoding="utf-8"), encoding="utf-8")
     pact_local.install_beside(dest)
     script = dest / "aw_ship.py"
@@ -485,6 +497,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     print_report(report, summary, json_mode=args.json)
+    if not args.dry_run:
+        send_finance()
     if args.install:
         install_agent()
     return 0

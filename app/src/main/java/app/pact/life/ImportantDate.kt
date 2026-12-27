@@ -160,6 +160,18 @@ object Dates {
     fun leadLine(lead: Lead): String = "${lead(lead.days)} · ${clock(lead.time)}"
 
     /** "Today", "Tomorrow", "12 days". */
+    /**
+     * How long is left, as a number and its word: ("7", "days"), ("8", "months"), ("", "Today").
+     * Days up to two months, then months, then years: far off, the exact count says nothing.
+     */
+    fun timeLeft(daysLeft: Int): Pair<String, String> = when {
+        daysLeft <= 0 -> "" to "Today"
+        daysLeft == 1 -> "" to "Tomorrow"
+        daysLeft < 60 -> daysLeft.toString() to "days"
+        daysLeft < 700 -> ((daysLeft + 15) / 30).toString() to "months"
+        else -> ((daysLeft + 182) / 365).toString() to "years"
+    }
+
     fun countdown(daysLeft: Int): String = when (daysLeft) {
         0 -> "Today"
         1 -> "Tomorrow"

@@ -2,11 +2,7 @@ package app.pact.life
 
 import android.content.Context
 import android.util.Log
-import app.pact.BuildConfig
 import app.pact.PactApp
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Keeps a copy of the important dates on the server Pact already uploads to (same host, same
@@ -31,9 +27,9 @@ object DateSync {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun url(name: String): String = BuildConfig.SHIP_UPLOAD_URL.trim().let { url ->
-        if (url.isBlank()) "" else url.substringBeforeLast("/activity").trimEnd('/') + "/life/$name"
-    }
+    private fun url(name: String) = LifeServer.url(name)
+
+    private fun call(method: String, url: String, token: String, body: String? = null) = LifeServer.call(method, url, token, body)
 
     /** A change was made on the phone; the next [run] sends it. */
     fun changed(context: Context) {
@@ -52,8 +48,7 @@ object DateSync {
     @Synchronized
     fun run(app: PactApp): Boolean {
         if (url(DATES).isBlank()) return false
-        val token = File(app.filesDir, "ship/token").takeIf { it.isFile }?.readText()?.trim()
-        if (token == null || token.length < 16) return false
+        val token = LifeServer.token(app) ?: return false
         val p = prefs(app)
 
         if (!p.getBoolean("adopted", false)) {
@@ -94,33 +89,5 @@ object DateSync {
             e.apply()
         }
         return true
-    }
-
-    /** The status and the body, or null when the server wasn't reached. */
-    private fun call(method: String, url: String, token: String, body: String? = null): Pair<Int, String>? {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 8_000
-            readTimeout = 15_000
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Accept", "application/json")
-        }
-        return try {
-            if (body != null) {
-                val bytes = body.toByteArray()
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.setFixedLengthStreamingMode(bytes.size)
-                conn.outputStream.use { it.write(bytes) }
-            }
-            val code = conn.responseCode
-            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            code to text
-        } catch (e: Exception) {
-            Log.i(TAG, "server not reached: ${e.message}")
-            null
-        } finally {
-            conn.disconnect()
-        }
     }
 }

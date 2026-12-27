@@ -26,6 +26,7 @@ import app.pact.life.DateReminders
 import app.pact.ui.apps.AppListScreen
 import app.pact.ui.dashboard.DashboardScreen
 import app.pact.ui.dates.DateEditScreen
+import app.pact.ui.finance.FinanceScreen
 import app.pact.ui.detail.AppDetailScreen
 import app.pact.ui.groups.GroupEditScreen
 import app.pact.ui.groups.GroupListScreen
@@ -155,6 +156,7 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                 onOpenDate = { id -> navController.navigate("date/${Uri.encode(id)}") { launchSingleTop = true } },
                 onNewDate = { navController.navigate("date/new") { launchSingleTop = true } },
                 onNewReminder = { navController.navigate("date/new-reminder") { launchSingleTop = true } },
+                onOpenFinance = { navController.navigate("finance") { launchSingleTop = true } },
             )
         }
         composable(
@@ -205,6 +207,15 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                 reminder = id == "new-reminder",
                 onBack = { navController.popBackStack() },
             )
+        }
+        composable(
+            route = "finance",
+            enterTransition = { fadeIn(fade) + slideInHorizontally(tween(200)) { it / 12 } },
+            exitTransition = { fadeOut(tween(100)) },
+            popEnterTransition = { fadeIn(fade) },
+            popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 12 } },
+        ) {
+            FinanceScreen(onBack = { navController.popBackStack() })
         }
         composable(
             route = "screen-time",

@@ -48,7 +48,7 @@ A terminal is used for every kind of work, so `aw_ship.py` re-labels terminal se
 
 ## Small documents (`/life/<name>`)
 
-The receiver also keeps small JSON documents for the phone, with the same token: `POST /life/<name>` replaces one and `GET /life/<name>` reads it back (404 before the first). They live in `<remoteDir>/life/<name>.json`, mode 0600, and what each upload replaced goes to `life/history/<name>/` (the newest 20, then one a day for 90 days). Pact uses `dates` for the important dates and reads `dates-inbox` for dates the Mac wants added. `PACT_LIFE_ROOT` moves the folder.
+The receiver also keeps small JSON documents for the phone, with the same token: `POST /life/<name>` replaces one and `GET /life/<name>` reads it back (404 before the first). They live in `<remoteDir>/life/<name>.json`, mode 0600, and what each upload replaced goes to `life/history/<name>/` (the newest 20, then one a day for 90 days). Pact uses `dates` for the important dates and reads `dates-inbox` for dates the Mac wants added. `finance` is the finance cube's snapshot: `life_push.py` (run by `aw_ship.py`) writes it from the file named by `financeFile` in `pact.local.json`, and the phone only reads it. `PACT_LIFE_ROOT` moves the folder.
 
 ## Counting rules (`aw_usage.py`)
 
