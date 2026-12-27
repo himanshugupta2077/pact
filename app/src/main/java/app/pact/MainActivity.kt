@@ -22,8 +22,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import app.pact.life.DateReminders
 import app.pact.ui.apps.AppListScreen
 import app.pact.ui.dashboard.DashboardScreen
+import app.pact.ui.dates.DateEditScreen
 import app.pact.ui.detail.AppDetailScreen
 import app.pact.ui.groups.GroupEditScreen
 import app.pact.ui.groups.GroupListScreen
@@ -41,9 +43,13 @@ import app.pact.ui.modules.ModulesScreen
 import app.pact.ui.modules.PaymentContent
 import app.pact.ui.modules.ProtectionContent
 import app.pact.ui.modules.WebsitesContent
+import app.pact.ui.home.HomeScreen
 import app.pact.ui.outbox.OutboxScreen
+import app.pact.ui.settings.Permissions
+import app.pact.ui.settings.SettingsScreen
 import app.pact.ui.setup.SetupScreen
 import app.pact.ui.theme.PactTheme
+import app.pact.util.canShowNotifications
 import app.pact.util.hasAccessibility
 import app.pact.util.hasNotificationAccess
 import app.pact.util.hasUsageAccess
@@ -76,17 +82,22 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
     val usageOk = remember { mutableStateOf(hasUsageAccess(context)) }
     val accessOk = remember { mutableStateOf(hasAccessibility(context)) }
     val notificationOk = remember { mutableStateOf(hasNotificationAccess(context)) }
+    val noticeOk = remember { mutableStateOf(canShowNotifications(context)) }
 
     LifecycleResumeEffect(Unit) {
         usageOk.value = hasUsageAccess(context)
         accessOk.value = hasAccessibility(context)
         notificationOk.value = hasNotificationAccess(context)
+        noticeOk.value = canShowNotifications(context)
         onPauseOrDispose { }
     }
+    val permissions = Permissions(usageOk.value, accessOk.value, notificationOk.value, noticeOk.value)
 
     val navController = rememberNavController()
+    // Only a fresh install starts on the permissions. Accessibility alone being off must not:
+    // the payment switch turns it off on purpose, and the dashboard doesn't need it.
     val startDest = remember {
-        if (usageOk.value && accessOk.value) "home" else "setup"
+        if (usageOk.value) "home" else "setup"
     }
     val fade = tween<Float>(160)
 
@@ -95,6 +106,13 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
             navController.navigate("screen-time") { launchSingleTop = true }
         }
         if (openRequest == "recordings") navController.navigate("recordings") { launchSingleTop = true }
+        // A date reminder was tapped.
+        if (openRequest?.startsWith(DateReminders.OPEN_DATE) == true && startDest == "home") {
+            val id = openRequest.removePrefix(DateReminders.OPEN_DATE)
+            if ((context.applicationContext as PactApp).dates.get(id) != null) {
+                navController.navigate("date/${Uri.encode(id)}") { launchSingleTop = true }
+            }
+        }
         if (openRequest != null) onOpened()
     }
 
@@ -110,8 +128,12 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                 usageOk = usageOk.value,
                 accessOk = accessOk.value,
                 notificationOk = notificationOk.value,
+                noticeOk = noticeOk.value,
                 onContinue = {
-                    if (!navController.popBackStack("home", inclusive = false)) {
+                    // Back to where it was opened from (Settings); on a fresh install there is nothing behind it.
+                    if (navController.previousBackStackEntry != null) {
+                        navController.popBackStack()
+                    } else {
                         navController.navigate("home") {
                             popUpTo("setup") { inclusive = true }
                         }
@@ -126,9 +148,37 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
             popEnterTransition = { fadeIn(fade) },
             popExitTransition = { fadeOut(tween(120)) },
         ) {
+            HomeScreen(
+                permissionsMissing = permissions.missing.isNotEmpty(),
+                accessibilityMissingOnly = permissions.missing == listOf("Accessibility"),
+                onOpenSettings = { navController.navigate("settings") { launchSingleTop = true } },
+                onOpenDate = { id -> navController.navigate("date/${Uri.encode(id)}") { launchSingleTop = true } },
+                onNewDate = { navController.navigate("date/new") { launchSingleTop = true } },
+            )
+        }
+        composable(
+            route = "settings",
+            enterTransition = { fadeIn(fade) + slideInHorizontally(tween(200)) { it / 12 } },
+            exitTransition = { fadeOut(tween(100)) },
+            popEnterTransition = { fadeIn(fade) },
+            popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 12 } },
+        ) {
+            SettingsScreen(
+                permissions = permissions,
+                onBack = { navController.popBackStack() },
+                onOpenModules = { navController.navigate("modules") { launchSingleTop = true } },
+                onOpenPermissions = { navController.navigate("setup") { launchSingleTop = true } },
+            )
+        }
+        composable(
+            route = "modules",
+            enterTransition = { fadeIn(fade) + slideInHorizontally(tween(200)) { it / 12 } },
+            exitTransition = { fadeOut(tween(100)) },
+            popEnterTransition = { fadeIn(fade) },
+            popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 12 } },
+        ) {
             ModulesScreen(
-                permissionsMissing = !usageOk.value || !accessOk.value || !notificationOk.value,
-                onOpenSetup = { navController.navigate("setup") },
+                onBack = { navController.popBackStack() },
                 onOpenModule = { m ->
                     navController.navigate(
                         when (m) {
@@ -139,6 +189,17 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                     )
                 },
             )
+        }
+        composable(
+            route = "date/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            enterTransition = { fadeIn(fade) + slideInHorizontally(tween(200)) { it / 12 } },
+            exitTransition = { fadeOut(tween(100)) },
+            popEnterTransition = { fadeIn(fade) },
+            popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 12 } },
+        ) { entry ->
+            val id = Uri.decode(entry.arguments?.getString("id") ?: return@composable)
+            DateEditScreen(dateId = id.takeIf { it != "new" }, onBack = { navController.popBackStack() })
         }
         composable(
             route = "screen-time",

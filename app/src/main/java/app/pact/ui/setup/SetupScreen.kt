@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Schedule
@@ -53,6 +56,9 @@ import app.pact.enforce.SecureSettings
 import app.pact.ui.common.LockedNote
 import app.pact.ui.common.SwitchRow
 import app.pact.ui.common.rememberUnlocked
+import app.pact.ui.dates.askForNotifications
+import app.pact.ui.dates.openNotificationSettings
+import app.pact.util.canShowNotifications
 import app.pact.ui.theme.Paper
 import app.pact.ui.theme.Rust
 import app.pact.ui.theme.Sage
@@ -63,6 +69,7 @@ fun SetupScreen(
     usageOk: Boolean,
     accessOk: Boolean,
     notificationOk: Boolean,
+    noticeOk: Boolean,
     onContinue: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -141,6 +148,19 @@ fun SetupScreen(
                         )
                     }
             },
+        )
+
+        Spacer(Modifier.height(12.dp))
+        val askNotices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted && !canShowNotifications(context)) openNotificationSettings(context)
+        }
+        PermissionCard(
+            icon = Icons.Outlined.Event,
+            title = "Notifications",
+            body = "So Pact can remind me of my important dates, and show when a call is being recorded or the payment switch is running.",
+            granted = noticeOk,
+            action = "Allow",
+            onAction = { askForNotifications(context) { askNotices.launch(it) } },
         )
 
         Spacer(Modifier.height(28.dp))

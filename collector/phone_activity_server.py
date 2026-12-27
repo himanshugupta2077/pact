@@ -45,6 +45,10 @@ CLAUDE_PATH = Path(
 MAC_PATH = Path(
     os.environ.get("PACT_MAC_STATUS", str(ROOT.parent / "mac-status.json"))
 )
+LIFE_ROOT = Path(os.environ.get("PACT_LIFE_ROOT", str(ROOT.parent / "life")))
+LIFE_RE = re.compile(r"^/life/([a-z][a-z-]{0,30})$")
+LIFE_KEEP_NEWEST = 20
+LIFE_KEEP_DAYS = 90
 MAX_BYTES = 2_000_000
 DEVICE_RE = re.compile(r"^[A-Za-z0-9._:-]{8,80}$")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -217,6 +221,60 @@ def store_report(data: dict, root: Path = ROOT) -> dict:
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     tmp.replace(final)
     return rebuild_summary(root, day)
+
+
+# ---- /life/<name>: small documents the phone keeps a copy of here ----
+
+
+def _write_private(path: Path, raw: bytes) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        out.write(raw)
+
+
+def read_life(name: str, root: Path | None = None) -> bytes | None:
+    try:
+        return ((root or LIFE_ROOT) / f"{name}.json").read_bytes()
+    except OSError:
+        return None
+
+
+def thin_history(folder: Path, now: datetime) -> None:
+    """Keeps the newest copies, and before those the last copy of each day for a while."""
+    files = sorted(folder.glob("*.json"), reverse=True)
+    oldest_day = (now - timedelta(days=LIFE_KEEP_DAYS)).strftime("%Y%m%d")
+    days_seen: set[str] = set()
+    for index, path in enumerate(files):
+        day = path.name[:8]
+        if index < LIFE_KEEP_NEWEST:
+            days_seen.add(day)
+            continue
+        if day in days_seen or day < oldest_day:
+            path.unlink(missing_ok=True)
+        days_seen.add(day)
+
+
+def store_life(name: str, raw: bytes, root: Path | None = None, now: datetime | None = None) -> bool:
+    """Replaces the document and keeps what it replaced. False when nothing changed."""
+    try:
+        json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise Rejected(400, "the body is not JSON") from exc
+    folder = root or LIFE_ROOT
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    old = read_life(name, folder)
+    if old == raw:
+        return False
+    when = now or datetime.now()
+    if old is not None:
+        history = folder / "history" / name
+        history.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _write_private(history / (when.strftime("%Y%m%dT%H%M%S%f") + ".json"), old)
+        thin_history(history, when)
+    tmp = folder / f"{name}.json.tmp"
+    _write_private(tmp, raw)
+    tmp.replace(folder / f"{name}.json")
+    return True
 
 
 # ---- GET /summary: one day across devices, split by class ----
@@ -500,11 +558,19 @@ def make_handler(token: str):
             if parts.path == "/health":
                 self._send(200, b"ok\n")
                 return
-            if parts.path not in ("/summary", "/claude", "/mac"):
+            life = LIFE_RE.match(parts.path)
+            if parts.path not in ("/summary", "/claude", "/mac") and not life:
                 self._send(404, b"not found\n")
                 return
             if not authorized(token, self.headers.get("Authorization") or ""):
                 self._send(401, b"unauthorized\n")
+                return
+            if life:
+                kept = read_life(life.group(1))
+                if kept is None:
+                    self._send(404, b"nothing kept\n")
+                else:
+                    self._send(200, kept, "application/json")
                 return
             if parts.path in ("/claude", "/mac"):
                 data = claude_usage() if parts.path == "/claude" else mac_status()
@@ -524,7 +590,9 @@ def make_handler(token: str):
             self._send(200, body, "application/json")
 
         def do_POST(self) -> None:  # noqa: N802
-            if self.path.split("?", 1)[0] != "/activity":
+            path = self.path.split("?", 1)[0]
+            life = LIFE_RE.match(path)
+            if path != "/activity" and not life:
                 self._send(404, b"not found\n")
                 return
             try:
@@ -536,6 +604,20 @@ def make_handler(token: str):
                 self._send(413, b"body is empty or too large\n")
                 return
             raw = self.rfile.read(length)
+            if life:
+                if not authorized(token, self.headers.get("Authorization") or ""):
+                    self._send(401, b"unauthorized\n")
+                    return
+                try:
+                    changed = store_life(life.group(1), raw)
+                except Rejected as exc:
+                    self._send(exc.status, (str(exc) + "\n").encode("utf-8"))
+                    return
+                except OSError:
+                    self._send(500, b"store failed\n")
+                    return
+                self._send(200, json.dumps({"ok": True, "changed": changed}).encode("utf-8"), "application/json")
+                return
             try:
                 data = accept_payload(token, self.headers.get("Authorization") or "", raw)
                 summary = store_report(data)

@@ -177,5 +177,55 @@ class SummaryTests(unittest.TestCase):
             self.assertEqual(server.mac_status(path), sent)
 
 
+class LifeTests(unittest.TestCase):
+    """The phone's copy of small documents (important dates)."""
+
+    def test_keeps_the_document_and_what_it_replaced(self):
+        from datetime import datetime
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIsNone(server.read_life("dates", root))
+            first, second = b'[{"id": "a"}]', b'[{"id": "a"}, {"id": "b"}]'
+            self.assertTrue(server.store_life("dates", first, root, datetime(2026, 1, 5, 9, 0)))
+            self.assertFalse(server.store_life("dates", first, root, datetime(2026, 1, 5, 9, 1)), "the same again changes nothing")
+            self.assertTrue(server.store_life("dates", second, root, datetime(2026, 1, 5, 9, 2)))
+            self.assertEqual(server.read_life("dates", root), second)
+            history = sorted((root / "history" / "dates").iterdir())
+            self.assertEqual([p.read_bytes() for p in history], [first])
+            self.assertEqual((root / "dates.json").stat().st_mode & 0o777, 0o600)
+
+    def test_history_thins_to_one_a_day_and_ends(self):
+        from datetime import datetime, timedelta
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            start = datetime(2026, 1, 1, 8, 0)
+            # 40 days, three copies a day.
+            for day in range(40):
+                for hour in range(3):
+                    stamp = (start + timedelta(days=day, hours=hour)).strftime("%Y%m%dT%H%M%S%f")
+                    (folder / f"{stamp}.json").write_text("[]")
+            now = start + timedelta(days=40)
+            server.thin_history(folder, now)
+            names = sorted(p.name for p in folder.iterdir())
+            newest = names[-server.LIFE_KEEP_NEWEST:]
+            self.assertEqual(len({n[:8] for n in newest}), 7, "the newest 20 cover the last 7 days")
+            older = names[:-server.LIFE_KEEP_NEWEST]
+            self.assertEqual(len(older), len({n[:8] for n in older}), "before that, one a day")
+            self.assertTrue(all(n[9:11] == "10" for n in older), "and it is that day's last copy")
+            server.thin_history(folder, now + timedelta(days=server.LIFE_KEEP_DAYS + 40))
+            self.assertEqual(len(list(folder.iterdir())), server.LIFE_KEEP_NEWEST, "old days go, the newest stay")
+
+    def test_only_json_under_a_plain_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(server.Rejected) as caught:
+                server.store_life("dates", b"not json", Path(tmp))
+            self.assertEqual(caught.exception.status, 400)
+        self.assertTrue(server.LIFE_RE.match("/life/dates-inbox"))
+        for bad in ("/life/", "/life/../token", "/life/Dates", "/life/a/b", "/lifedates"):
+            self.assertIsNone(server.LIFE_RE.match(bad), bad)
+
+
 if __name__ == "__main__":
     unittest.main()

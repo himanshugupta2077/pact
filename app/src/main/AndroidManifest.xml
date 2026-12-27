@@ -225,6 +225,16 @@
             android:name=".ship.MacSleepReceiver"
             android:exported="false" />
 
+        <!-- Important dates: the alarm for the next reminder, set again when the clock or time zone changes. -->
+        <receiver
+            android:name=".life.DateReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Stop and Discard on the call recording notification. -->
         <receiver
             android:name=".calls.CallReceiver"

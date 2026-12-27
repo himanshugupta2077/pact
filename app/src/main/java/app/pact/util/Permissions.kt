@@ -53,3 +53,7 @@ fun hasNotificationAccess(context: Context): Boolean {
         runCatching { ComponentName.unflattenFromString(value) == cn }.getOrDefault(false)
     }
 }
+
+/** Whether Pact's own notifications (date reminders, the payment switch) can be seen. */
+fun canShowNotifications(context: Context): Boolean =
+    context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() != false

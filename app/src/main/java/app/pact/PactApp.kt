@@ -31,6 +31,9 @@ import app.pact.enforce.SecureSettings
 import app.pact.engine.RuleEngine
 import app.pact.helper.Helper
 import app.pact.hotspot.RelayService
+import app.pact.life.DateBook
+import app.pact.life.DateReminders
+import app.pact.life.DateSync
 import app.pact.modules.Module
 import app.pact.modules.Modules
 import app.pact.ship.AllDevices
@@ -72,6 +75,16 @@ open class PactApp : Application() {
     val media by lazy { MediaSilencer(this) }
     val focus by lazy { FocusStore(this, lock) }
     val modules by lazy { Modules(this, lock, focus, modulesOffByDefault) }
+
+    /** The dashboard's important dates. A change sets the reminders again and is copied to the server soon after. */
+    val dates by lazy {
+        DateBook(java.io.File(filesDir, "life/dates.json")) { ids ->
+            DateSync.changed(this)
+            scope.launch { runCatching { DateReminders.arm(this@PactApp, ids) } }
+            dateKick.trySend(Unit)
+        }
+    }
+    private val dateKick = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
     /** The tablet build has no hotspot to share and no Mac to serve. */
     protected open val modulesOffByDefault: Set<Module> = emptySet()
@@ -163,6 +176,15 @@ open class PactApp : Application() {
         }
         startUploader()
         startHelperWatch()
+        scope.launch {
+            // Alarms don't survive a reboot or an update, and a reminder may have come due while Pact wasn't running.
+            runCatching { DateReminders.arm(this@PactApp) }
+            while (isActive) {
+                runCatching { DateSync.run(this@PactApp) }
+                // After a change, wait until the typing has stopped. Otherwise look again now and then: the Mac may have left dates.
+                if (kotlinx.coroutines.withTimeoutOrNull(15 * 60_000L) { dateKick.receive() } != null) delay(20_000)
+            }
+        }
         scope.launch { CallWatch.watch(this@PactApp) }
     }
 
