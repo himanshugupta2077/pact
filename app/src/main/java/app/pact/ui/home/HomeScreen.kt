@@ -502,7 +502,8 @@ private fun ThingRow(title: String, left: Pair<String, String>, dot: Color?, hol
                 title,
                 style = MaterialTheme.typography.titleMedium,
                 color = if (dot == null) scheme.onSurfaceVariant else scheme.onBackground,
-                maxLines = 1,
+                // A long name takes a second line: the name is the row.
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
