@@ -1,5 +1,6 @@
 package app.pact.life
 
+import app.pact.ui.finance.expenseWhen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -77,6 +78,14 @@ class FinanceTest {
             listOf("Jan", "Apr", "Dec", "Jan", "Feb 2028", "Dec 2026"),
             listOf("2027-01", "2027-04", "2027-12", "2028-01", "2028-02", "2026-12").map { Finances.month(YearMonth.parse(it), today) },
         )
+    }
+
+    @Test
+    fun `when a big expense falls, in two words`() {
+        assertEquals("due Apr", expenseWhen(BigExpense("Insurance", 40_000, YearMonth.parse("2027-04")), today))
+        assertEquals("paid Mar", expenseWhen(BigExpense("Goa trip", 7_000, YearMonth.parse("2027-03"), paid = true), today))
+        assertEquals("planned", expenseWhen(BigExpense("Laptop", 90_000, null), today))
+        assertEquals("paid", expenseWhen(BigExpense("Shoes", 4_000, null, paid = true), today))
     }
 
     @Test

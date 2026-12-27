@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pact.PactApp
+import app.pact.life.BigExpense
 import app.pact.life.Budget
 import app.pact.life.Dates
 import app.pact.life.EmergencyFund
@@ -68,6 +69,16 @@ fun asOfLine(finance: Finance, today: LocalDate): String = when {
     finance.asOf == null -> ""
     Finances.old(finance, today) -> "As of ${Dates.day(finance.asOf, today)}: these numbers are old"
     else -> "As of ${Dates.day(finance.asOf, today)}"
+}
+
+/** "due Jan", "paid Dec"; "planned" or "paid" when the snapshot gives no month. */
+fun expenseWhen(expense: BigExpense, today: LocalDate): String {
+    val month = expense.month?.let { Finances.month(it, today) }
+    return when {
+        month == null -> if (expense.paid) "paid" else "planned"
+        expense.paid -> "paid $month"
+        else -> "due $month"
+    }
 }
 
 /** "Down ₹6,120 (2.4%)". */
@@ -256,8 +267,7 @@ fun FinanceScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(6.dp))
                     }
                     for (e in Finances.planned(f) + f.bigExpenses.filter { it.paid }.sortedByDescending { it.month }) {
-                        val whenText = listOfNotNull(e.month?.let { Finances.month(it, today) }, if (e.paid) "paid" else "planned").joinToString(" · ")
-                        Line("${e.name}  ·  $whenText", Money.full(e.amount), strong = !e.paid, labelColor = if (e.paid) scheme.onSurfaceVariant else scheme.onBackground)
+                        Line("${e.name} · ${expenseWhen(e, today)}", Money.full(e.amount), strong = !e.paid, labelColor = if (e.paid) scheme.onSurfaceVariant else scheme.onBackground)
                     }
                 }
             }
@@ -312,9 +322,10 @@ private fun Line(
             label,
             style = MaterialTheme.typography.bodyLarge,
             color = labelColor ?: if (strong) scheme.onBackground else scheme.onSurfaceVariant,
-            maxLines = 1,
+            // A long label takes a second line, and never runs into the amount.
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
         )
         Text(
             value,
