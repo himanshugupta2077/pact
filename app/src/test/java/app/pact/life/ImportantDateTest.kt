@@ -76,6 +76,13 @@ class ImportantDateTest {
     }
 
     @Test
+    fun `a date's own leads are offered beside the usual ones`() {
+        assertEquals(ImportantDate.REMIND_CHOICES, Dates.remindChoices(listOf(7, 1, 0)))
+        assertEquals(listOf(0, 1, 2, 3, 7, 14, 15, 30, 60), Dates.remindChoices(listOf(60, 15, 2, 0, -1)))
+        assertEquals(listOf("2 days before", "15 days before", "60 days before"), listOf(2, 15, 60).map { Dates.lead(it) })
+    }
+
+    @Test
     fun `written and read back the same`() {
         val all = listOf(
             ImportantDate("a", "Asha's birthday", day("2020-01-12"), Area.PERSONAL, Repeat.YEARLY, "Cake.\nCall at 9.", listOf(7, 0), "ticktick:123"),

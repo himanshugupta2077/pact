@@ -151,4 +151,10 @@ object Dates {
 
     /** Longest lead first, no repeats, nothing negative. */
     fun normalRemind(days: List<Int>): List<Int> = days.filter { it >= 0 }.distinct().sortedDescending()
+
+    /**
+     * The leads to offer for a date: the usual ones, and any others it already has (an import can
+     * bring "2 days" or "60 days"), so every reminder it will fire can be seen and switched off.
+     */
+    fun remindChoices(own: List<Int>): List<Int> = (ImportantDate.REMIND_CHOICES + own.filter { it >= 0 }).distinct().sorted()
 }

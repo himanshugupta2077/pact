@@ -110,6 +110,8 @@ fun DateEditScreen(dateId: String?, onBack: () -> Unit) {
     var draft by remember(dateId) {
         mutableStateOf(existing ?: ImportantDate(id = DateBook.newId(), title = "", date = today))
     }
+    // Fixed while the page is open, so a lead that is switched off stays there to switch back on.
+    val leads = remember(dateId) { Dates.remindChoices(draft.remindDays) }
     var deleted by remember { mutableStateOf(false) }
     var picking by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
@@ -196,7 +198,7 @@ fun DateEditScreen(dateId: String?, onBack: () -> Unit) {
             Gap()
             Label("Remind me")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (days in ImportantDate.REMIND_CHOICES) {
+                for (days in leads) {
                     val on = days in draft.remindDays
                     Choice(Dates.lead(days), on) {
                         draft = draft.copy(remindDays = Dates.normalRemind(if (on) draft.remindDays - days else draft.remindDays + days))
