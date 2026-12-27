@@ -46,6 +46,29 @@ class ImportantDateTest {
     }
 
     @Test
+    fun `every two weeks keeps its weekday, counted from the first day`() {
+        val d = date("2026-11-08", Repeat.TWO_WEEKS)
+        assertEquals(day("2026-11-08"), d.next(day("2026-11-01")))
+        assertEquals(day("2026-11-22"), d.next(day("2026-11-09")))
+        assertEquals("the day itself", day("2026-11-22"), d.next(day("2026-11-22")))
+        assertEquals(day("2027-01-03"), d.next(day("2026-12-27")))
+        assertEquals(day("2027-01-03"), d.next(day("2027-01-03")))
+        assertEquals(day("2027-01-17"), d.next(day("2027-01-04")))
+    }
+
+    @Test
+    fun `every two years skips the year between`() {
+        val d = date("2028-02-10", Repeat.TWO_YEARS)
+        assertEquals(day("2028-02-10"), d.next(day("2027-01-01")))
+        assertEquals(day("2030-02-10"), d.next(day("2028-02-11")))
+        assertEquals(day("2030-02-10"), d.next(day("2029-06-01")))
+        assertEquals(day("2030-02-10"), d.next(day("2030-02-10")))
+        assertEquals(day("2032-02-10"), d.next(day("2030-02-11")))
+        assertEquals("29 February every other leap year", day("2032-02-29"), date("2024-02-29", Repeat.TWO_YEARS).next(day("2030-03-01")))
+        assertEquals(day("2026-02-28"), date("2024-02-29", Repeat.TWO_YEARS).next(day("2025-01-01")))
+    }
+
+    @Test
     fun `soonest first, one area at a time, passed ones apart`() {
         val today = day("2027-01-10")
         val all = listOf(

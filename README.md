@@ -6,7 +6,7 @@ The gear opens Settings: the kill switch on top, then **Modules** (every module 
 
 ### Important dates
 
-The home screen (`ui/home/HomeScreen.kt`, `life/`). Birthdays, deadlines, renewals: the next one large with its day count, the rest in a list that scrolls, filtered All / Personal / Job, with passed one-offs folded at the end. A date has a day, a part of life, whether it comes back (never, every month, every year), a note on what to do for it, and reminders. Everything saves as it is typed.
+The home screen (`ui/home/HomeScreen.kt`, `life/`). Birthdays, deadlines, renewals: the next one large with its day count, the rest in a list that scrolls, filtered All / Personal / Job, with passed one-offs folded at the end. A date has a day, a part of life, whether it comes back (never, every 2 weeks, every month, every year, every 2 years), a note on what to do for it, and reminders. Everything saves as it is typed.
 
 - **Reminders** are notifications at 9:00 am, as many days ahead as each date asks for (on the day, 1 day, 3 days, 1 week, 2 weeks, 1 month). Only the next one is set as an alarm; it is set again when Pact starts (so after a reboot or an update) and when the clock or time zone changes. One missed while the phone was off shows the next time Pact runs, once per date, as long as the day hasn't passed. They need the Notifications permission, which the date's page and the Permissions page both ask for.
 - **Stored** in `files/life/dates.json` in Pact's private storage. A file that can't be read is set aside, never written over.

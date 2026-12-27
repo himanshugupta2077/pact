@@ -20,8 +20,10 @@ enum class Area(val id: String, val label: String) {
 
 enum class Repeat(val id: String, val label: String) {
     NEVER("never", "Never"),
+    TWO_WEEKS("2weeks", "Every 2 weeks"),
     MONTHLY("monthly", "Every month"),
     YEARLY("yearly", "Every year"),
+    TWO_YEARS("2years", "Every 2 years"),
     ;
 
     companion object {
@@ -51,6 +53,14 @@ data class ImportantDate(
         if (!date.isBefore(today)) return date
         return when (repeat) {
             Repeat.NEVER -> null
+            Repeat.TWO_WEEKS -> {
+                val periods = (ChronoUnit.DAYS.between(date, today) + 13) / 14
+                date.plusDays(periods * 14)
+            }
+            Repeat.TWO_YEARS -> {
+                val years = (today.year - date.year).toLong() / 2 * 2
+                date.plusYears(years).takeIf { !it.isBefore(today) } ?: date.plusYears(years + 2)
+            }
             Repeat.YEARLY -> {
                 val years = (today.year - date.year).toLong()
                 date.plusYears(years).takeIf { !it.isBefore(today) } ?: date.plusYears(years + 1)

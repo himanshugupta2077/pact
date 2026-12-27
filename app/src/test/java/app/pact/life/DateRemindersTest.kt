@@ -64,6 +64,13 @@ class DateRemindersTest {
     }
 
     @Test
+    fun `a fortnightly date is reminded every time`() {
+        val filter = date("filter", "2026-11-08", listOf(0), Repeat.TWO_WEEKS)
+        assertEquals("2027-01-03T09:00", DateReminders.next(listOf(filter), at("2026-12-27T15:00")).toString())
+        assertEquals("2027-01-17T09:00", DateReminders.next(listOf(filter), at("2027-01-03T09:00")).toString())
+    }
+
+    @Test
     fun `what was shown is forgotten once the date is over`() {
         val keep = Reminder(visa, day("2027-03-20"), 1).key
         val old = Reminder(visa, day("2027-03-01"), 0).key

@@ -189,7 +189,7 @@ fun DateEditScreen(dateId: String?, onBack: () -> Unit) {
 
             Gap()
             Label("Does it come back?")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (repeat in Repeat.entries) {
                     Choice(repeat.label, draft.repeat == repeat) { draft = draft.copy(repeat = repeat) }
                 }
