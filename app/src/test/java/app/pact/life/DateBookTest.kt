@@ -7,6 +7,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
 
 class DateBookTest {
     @get:Rule
@@ -77,5 +78,18 @@ class DateBookTest {
         assertEquals(date("mine", "Visa appointment", on = "2027-04-02", source = "ticktick:1", note = "Carry photos", remind = listOf(14, 1)), visa)
         assertEquals("from the import", book.dates.value.first { it.source == "ticktick:2" }.note)
         assertEquals("the same import again takes nothing", 0, book.merge(listOf(date("x2", "Tax filing", source = "ticktick:2", note = "from the import"))))
+    }
+
+    @Test
+    fun `an import can bring a reminder at a set time, beside the ones on the phone`() {
+        val book = book()
+        val morning = Lead(0, LocalTime.of(6, 0))
+        val night = Lead(1, LocalTime.of(23, 30))
+        book.save(date("mine", "Mira's birthday", source = "ticktick:1", remind = listOf(30, 1)).copy(remindAt = listOf(morning)))
+        assertEquals(1, book.merge(listOf(date("x", "Mira's birthday", source = "ticktick:1", remind = listOf(0)).copy(remindAt = listOf(night)))))
+        val kept = book.dates.value.single()
+        assertEquals(listOf(30, 1), kept.remindDays)
+        assertEquals(listOf(night, morning), kept.remindAt)
+        assertEquals("again changes nothing", 0, book.merge(listOf(date("x", "Mira's birthday", source = "ticktick:1").copy(remindAt = listOf(night)))))
     }
 }

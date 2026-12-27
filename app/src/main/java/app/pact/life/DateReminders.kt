@@ -21,55 +21,66 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
- * Reminders for the important dates: a notification at 9 in the morning, as many days ahead
- * as each date asks for.
+ * The notifications: for an important date at 9 in the morning, as many days ahead as it asks
+ * for, plus any it wants at another time; for a reminder, at its own time.
  *
  * Only the next one is ever set as an alarm; when it rings, Pact shows what is due and sets
  * the one after. Alarms are lost at a reboot and wrong after a clock or time-zone change, so
  * they are set again whenever Pact starts and when the clock changes. A reminder whose time
- * passed while the phone was off shows the next time Pact runs, as long as the date itself
- * hasn't passed.
+ * passed while the phone was off shows the next time Pact runs: for a date as long as the day
+ * itself hasn't passed, for a reminder up to twelve hours late.
  */
 object DateReminders {
     private const val TAG = "PactDates"
     private const val CHANNEL = "important_dates"
+    private const val CHANNEL_REMINDERS = "reminders"
+    private const val LATE_HOURS = 12L
     private const val ACTION_DUE = "app.pact.DATE_REMINDER"
     private const val SHOWN = "shown"
 
-    /** The hour reminders come. */
-    const val HOUR = 9
-
-    /** One reminder: [lead] days before the date falls [on]. */
-    data class Reminder(val date: ImportantDate, val on: LocalDate, val lead: Int) {
-        val at: LocalDateTime get() = on.minusDays(lead.toLong()).atTime(HOUR, 0)
-        val key: String get() = key(date.id, on, lead)
+    /** One notification: [lead] before the date falls [on]. */
+    data class Reminder(val date: ImportantDate, val on: LocalDate, val lead: Lead) {
+        val at: LocalDateTime get() = on.minusDays(lead.days.toLong()).atTime(lead.time)
+        val key: String get() = "${date.id}|$on|${lead.days}|${lead.time}"
     }
 
-    internal fun key(id: String, on: LocalDate, lead: Int) = "$id|$on|$lead"
-
-    /** Every reminder for the next two times each date comes round (a long lead can belong to the time after next). */
+    /**
+     * Every notification for the next times each one comes round, counted from yesterday: a
+     * reminder missed overnight still counts, and a long lead can belong to the time after next.
+     */
     fun all(dates: List<ImportantDate>, today: LocalDate): List<Reminder> = dates.flatMap { d ->
-        val first = d.next(today) ?: return@flatMap emptyList()
-        val second = if (d.repeat == Repeat.NEVER) null else d.next(first.plusDays(1))
-        listOfNotNull(first, second).flatMap { on -> d.remindDays.map { Reminder(d, on, it) } }
+        generateSequence(d.next(today.minusDays(1))) { on -> if (d.repeat == Repeat.NEVER) null else d.next(on.plusDays(1)) }
+            .take(3).toList()
+            .flatMap { on -> d.leads().map { Reminder(d, on, it) } }
     }
+
+    /** Late, but still worth showing: a date until its day is over, a reminder for twelve hours. */
+    private fun fresh(r: Reminder, now: LocalDateTime): Boolean =
+        if (r.date.isReminder) r.at.isAfter(now.minusHours(LATE_HOURS)) else !r.on.isBefore(now.toLocalDate())
 
     /** Reminders whose time has come and that weren't shown yet. */
     fun passed(dates: List<ImportantDate>, shown: Set<String>, now: LocalDateTime): List<Reminder> =
-        all(dates, now.toLocalDate()).filter { !it.at.isAfter(now) && it.key !in shown }
+        all(dates, now.toLocalDate()).filter { !it.at.isAfter(now) && fresh(it, now) && it.key !in shown }
 
     /** What to show for [passed]: one notification per date, however many of its reminders were missed. */
     fun toShow(passed: List<Reminder>): List<Reminder> =
-        passed.groupBy { it.date.id to it.on }.values.map { same -> same.minBy { it.lead } }.sortedBy { it.on }
+        passed.groupBy { it.date.id to it.on }.values.map { same -> same.maxBy { it.at } }.sortedBy { it.at }
 
     /** When the next reminder is due, after [now]. */
     fun next(dates: List<ImportantDate>, now: LocalDateTime): LocalDateTime? =
         all(dates, now.toLocalDate()).map { it.at }.filter { it.isAfter(now) }.minOrNull()
 
-    /** Drops what was shown for dates that are over; keys are "id|date|lead". */
+    /** Drops what was shown for days that are over; keys are "id|day|days before|time". Yesterday's can still be late. */
     internal fun prune(shown: Set<String>, today: LocalDate): Set<String> = shown.filterTo(HashSet()) { key ->
         val on = runCatching { LocalDate.parse(key.split('|')[1]) }.getOrNull()
-        on != null && !on.isBefore(today)
+        on != null && !on.isBefore(today.minusDays(1))
+    }
+
+    /** Under the title: the day for a date; for a reminder its time, with the day when it is shown late. */
+    internal fun firstLine(r: Reminder, today: LocalDate): String = when {
+        !r.date.isReminder -> Dates.day(r.on, today)
+        r.on == today -> Dates.clock(r.lead.time)
+        else -> "${Dates.day(r.on, today)} · ${Dates.clock(r.lead.time)}"
     }
 
     /** "Mum's birthday · in 7 days". */
@@ -118,7 +129,11 @@ object DateReminders {
 
     private fun notify(context: Context, r: Reminder, today: LocalDate) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Important dates", NotificationManager.IMPORTANCE_HIGH))
+        // Two channels, so the phone's settings can give reminders their own sound.
+        val channel = if (r.date.isReminder) CHANNEL_REMINDERS else CHANNEL
+        manager.createNotificationChannel(
+            NotificationChannel(channel, if (r.date.isReminder) "Reminders" else "Important dates", NotificationManager.IMPORTANCE_HIGH),
+        )
         val open = PendingIntent.getActivity(
             context, r.date.id.hashCode(),
             Intent(context, MainActivity::class.java)
@@ -127,10 +142,10 @@ object DateReminders {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val daysLeft = ChronoUnit.DAYS.between(today, r.on).toInt()
-        val text = listOf(Dates.day(r.on, today), r.date.note.trim()).filter { it.isNotEmpty() }.joinToString("\n")
-        val notice = Notification.Builder(context, CHANNEL)
+        val text = listOf(firstLine(r, today), r.date.note.trim()).filter { it.isNotEmpty() }.joinToString("\n")
+        val notice = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_date)
-            .setContentTitle(headline(r.date.title, daysLeft))
+            .setContentTitle(if (r.date.isReminder) r.date.title else headline(r.date.title, daysLeft))
             .setContentText(text.lineSequence().first())
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open)

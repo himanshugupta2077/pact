@@ -18,7 +18,11 @@ class DateBook(private val file: File, private val onChange: (ids: Set<String>) 
     /** Adds it, or replaces the one with the same id. */
     @Synchronized
     fun save(date: ImportantDate) {
-        val clean = date.copy(title = date.title.trim(), remindDays = Dates.normalRemind(date.remindDays))
+        val clean = date.copy(
+            title = date.title.trim(),
+            remindDays = Dates.normalRemind(date.remindDays),
+            remindAt = Dates.normalLeads(date.remindAt),
+        )
         val now = _dates.value
         if (now.any { it == clean }) return
         store(if (now.any { it.id == clean.id }) now.map { if (it.id == clean.id) clean else it } else now + clean, setOf(clean.id))
@@ -41,6 +45,7 @@ class DateBook(private val file: File, private val onChange: (ids: Set<String>) 
     /**
      * Dates from somewhere else (an import from the Mac). One that came from the same [ImportantDate.source]
      * before is updated in place and keeps its id, its comment and its reminders; the rest are added.
+     * A reminder at a set time that the import brings is added to the ones already there.
      */
     @Synchronized
     fun merge(incoming: List<ImportantDate>): Int {
@@ -48,7 +53,14 @@ class DateBook(private val file: File, private val onChange: (ids: Set<String>) 
         val touched = HashSet<String>()
         for (d in incoming) {
             val old = list.firstOrNull { d.source.isNotEmpty() && it.source == d.source } ?: list.firstOrNull { it.id == d.id }
-            val merged = old?.let { d.copy(id = it.id, note = it.note.ifEmpty { d.note }, remindDays = it.remindDays) } ?: d
+            val merged = old?.let {
+                d.copy(
+                    id = it.id,
+                    note = it.note.ifEmpty { d.note },
+                    remindDays = it.remindDays,
+                    remindAt = Dates.normalLeads(it.remindAt + d.remindAt),
+                )
+            } ?: d
             if (merged == old) continue
             list = if (old == null) list + merged else list.map { if (it === old) merged else it }
             touched += merged.id

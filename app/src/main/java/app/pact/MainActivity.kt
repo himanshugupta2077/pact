@@ -154,6 +154,7 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                 onOpenSettings = { navController.navigate("settings") { launchSingleTop = true } },
                 onOpenDate = { id -> navController.navigate("date/${Uri.encode(id)}") { launchSingleTop = true } },
                 onNewDate = { navController.navigate("date/new") { launchSingleTop = true } },
+                onNewReminder = { navController.navigate("date/new-reminder") { launchSingleTop = true } },
             )
         }
         composable(
@@ -199,7 +200,11 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
             popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 12 } },
         ) { entry ->
             val id = Uri.decode(entry.arguments?.getString("id") ?: return@composable)
-            DateEditScreen(dateId = id.takeIf { it != "new" }, onBack = { navController.popBackStack() })
+            DateEditScreen(
+                dateId = id.takeIf { it != "new" && it != "new-reminder" },
+                reminder = id == "new-reminder",
+                onBack = { navController.popBackStack() },
+            )
         }
         composable(
             route = "screen-time",

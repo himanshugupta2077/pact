@@ -1,17 +1,19 @@
 # Pact
 
-Android app for the Nothing Phone 2. It opens on a dashboard (the important dates, below); everything else is built from modules, behind the gear. Each module is switched on or off from the Mac (`pact-unlock module <id> on|off`) and has its own page in the app.
+Android app for the Nothing Phone 2. It opens on a dashboard (the important dates and the reminders, below); everything else is built from modules, behind the gear. Each module is switched on or off from the Mac (`pact-unlock module <id> on|off`) and has its own page in the app.
 
 The gear opens Settings: the kill switch on top, then **Modules** (every module with its state), then **Permissions**. The gear is red when a permission is really missing and blue while the kill switch has accessibility off on purpose.
 
-### Important dates
+### Important dates and reminders
 
 The home screen (`ui/home/HomeScreen.kt`, `life/`). Birthdays, deadlines, renewals: the next one large with its day count, the rest in a list that scrolls, filtered All / Personal / Job, with passed one-offs folded at the end. A date has a day, a part of life, whether it comes back (never, every 2 weeks, every month, every year, every 2 years), a note on what to do for it, and reminders. Everything saves as it is typed.
 
-- **Reminders** are notifications at 9:00 am, as many days ahead as each date asks for (on the day, 1 day, 3 days, 1 week, 2 weeks, 1 month). Only the next one is set as an alarm; it is set again when Pact starts (so after a reboot or an update) and when the clock or time zone changes. One missed while the phone was off shows the next time Pact runs, once per date, as long as the day hasn't passed. They need the Notifications permission, which the date's page and the Permissions page both ask for.
+Under them, **Reminders**: things to do at a time (a call, a bill), on a day, once or every day, week, 2 weeks, month or year. A reminder is a date with a time: it rings once, at that time, and has no days-before. The next to ring is first; one that rang today and doesn't come back stays for the day, older ones fold under Past. The two parts share the page and each scrolls in its own room.
+
+- **A date's reminders** are notifications at 9:00 am, as many days ahead as it asks for (on the day, 1 day, 3 days, 1 week, 2 weeks, 1 month), plus any it sets for another time (**At another time**: 1 day before at 11:30 pm). Only the next one is set as an alarm; it is set again when Pact starts (so after a reboot or an update) and when the clock or time zone changes. One missed while the phone was off shows the next time Pact runs, once per date, as long as the day hasn't passed; a reminder with a time shows up to twelve hours late. They need the Notifications permission, which the date's page and the Permissions page both ask for.
 - **Stored** in `files/life/dates.json` in Pact's private storage. A file that can't be read is set aside, never written over.
 - **Copied to the server** Pact already uploads to, with the same token: `POST /life/dates` after each change, `GET /life/dates` once after an install to take the dates back. Nothing is sent before that first read has worked, so a fresh install can't replace a good copy with an empty one. The server keeps what each upload replaced under `life/history/dates/`: the newest 20, then one a day for 90 days. A line at the end of the list says so when changes have been on the phone alone for a day.
-- **From the Mac:** put a list in the same format at `life/dates-inbox.json` on the server. Pact merges it at its next look (when it opens, and every 15 minutes) and empties the inbox. An entry with the same `source` as an earlier one updates that date's title, day and repeat and leaves the note and reminders written on the phone alone.
+- **From the Mac:** put a list in the same format at `life/dates-inbox.json` on the server. Pact merges it at its next look (when it opens, and every 15 minutes) and empties the inbox. An entry with the same `source` as an earlier one updates that date's title, day and repeat and leaves the note and reminders written on the phone alone; a reminder at a set time that it brings (`remindAt`) is added to them. An entry with a `time` is a reminder.
 
 | Module | Id | What it does |
 |---|---|---|
