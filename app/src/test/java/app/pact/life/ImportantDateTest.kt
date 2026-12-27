@@ -45,7 +45,7 @@ class ImportantDateTest {
         assertEquals(day("2027-03-31"), d.next(day("2027-03-01")))
         assertEquals(day("2027-04-30"), d.next(day("2027-04-01")))
         assertEquals("the day itself", day("2027-04-30"), d.next(day("2027-04-30")))
-        assertEquals("the day after, next month's", day("2027-05-31"), d.next(day("2027-05-01")))
+        assertEquals("the 31st again when the month has one", day("2027-07-31"), d.next(day("2027-07-01")))
     }
 
     @Test
@@ -117,12 +117,12 @@ class ImportantDateTest {
 
     @Test
     fun `every two years skips the year between`() {
-        val d = date("2028-02-10", Repeat.TWO_YEARS)
-        assertEquals(day("2028-02-10"), d.next(day("2027-01-01")))
-        assertEquals(day("2030-02-10"), d.next(day("2028-02-11")))
-        assertEquals(day("2030-02-10"), d.next(day("2029-06-01")))
-        assertEquals(day("2030-02-10"), d.next(day("2030-02-10")))
-        assertEquals(day("2032-02-10"), d.next(day("2030-02-11")))
+        val d = date("2028-04-18", Repeat.TWO_YEARS)
+        assertEquals(day("2028-04-18"), d.next(day("2027-01-01")))
+        assertEquals(day("2030-04-18"), d.next(day("2028-04-19")))
+        assertEquals(day("2030-04-18"), d.next(day("2029-06-01")))
+        assertEquals(day("2030-04-18"), d.next(day("2030-04-18")))
+        assertEquals(day("2032-04-18"), d.next(day("2030-04-19")))
         assertEquals("29 February every other leap year", day("2032-02-29"), date("2024-02-29", Repeat.TWO_YEARS).next(day("2030-03-01")))
         assertEquals(day("2026-02-28"), date("2024-02-29", Repeat.TWO_YEARS).next(day("2025-01-01")))
     }
