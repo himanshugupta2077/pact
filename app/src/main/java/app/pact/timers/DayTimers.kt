@@ -92,9 +92,13 @@ object DayTimers {
         look.trySend(Unit)
     }
 
-    /** The notification was swiped away: the next look puts it back. */
+    /**
+     * The notification was swiped away: put it back at once. Android refuses the swipe itself once
+     * Pact has the exemption given over adb (README); this is for a phone without it.
+     */
     fun gone() {
         posted = null
+        look.trySend(Unit)
     }
 
     fun chipAllowed(context: Context): Boolean = Build.VERSION.SDK_INT < 36 ||
