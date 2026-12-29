@@ -6,8 +6,8 @@ its program runs in does. Signals, strongest first:
 1. Rex: each run snapshots every tab's label and the working folder of its program
    (`rex block call ... process`) and keeps them, so a tab closed earlier still resolves.
    ActivityWatch titles Rex windows "<tab> - <session>".
-2. Claude Code titles the window with the session's ai-title; its transcript stores
-   that title next to the folder it ran in.
+2. Claude Code titles the window with the session's ai-title, or the name the chat was
+   given (custom-title); its transcript stores both next to the folder it ran in.
 3. Codex and Grok titles end in "| <folder>"; a shell title shows its path.
 4. A Rex session named like a configured prefix (say "pl-...") belongs to that project.
 5. A generic title ("Claude Code", blank) takes the nearest resolved terminal minute
@@ -42,6 +42,8 @@ GENERIC_TITLES = frozenset({"", "claude code", "claude", "codex", "grok", "zsh",
 INHERIT_SECONDS = 600.0
 KEEP_TABS_DAYS = 14
 REX_APP = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+# Raised when the title index reads more from a transcript, so unchanged ones are read again.
+TITLES_VERSION = 2
 STATE_DIR = Path.home() / "Library" / "Application Support" / "pact-aw" / "context"
 
 
@@ -198,8 +200,9 @@ def rex_snapshot(rex: str | None = None, timeout: float = 8.0) -> dict[str, str]
 
 
 def claude_titles(dirs: Iterable[str], cache_path: Path) -> dict[str, str]:
-    """ai-title -> folder, from Claude Code transcripts. Only changed files are re-read."""
-    cache = _read_json(cache_path).get("files") or {}
+    """Chat title or name -> folder, from Claude Code transcripts. Only changed files are re-read."""
+    saved = _read_json(cache_path)
+    cache = (saved.get("files") or {}) if saved.get("version") == TITLES_VERSION else {}
     seen_real: set[str] = set()
     fresh: dict[str, list] = {}
     for base in dirs:
@@ -224,7 +227,7 @@ def claude_titles(dirs: Iterable[str], cache_path: Path) -> dict[str, str]:
             try:
                 with open(path, encoding="utf-8", errors="replace") as handle:
                     for line in handle:
-                        if '"ai-title"' not in line and (folder or '"cwd"' not in line):
+                        if '"ai-title"' not in line and '"custom-title"' not in line and (folder or '"cwd"' not in line):
                             continue
                         try:
                             row = json.loads(line)
@@ -232,12 +235,14 @@ def claude_titles(dirs: Iterable[str], cache_path: Path) -> dict[str, str]:
                             continue
                         if row.get("type") == "ai-title" and row.get("aiTitle"):
                             titles.add(str(row["aiTitle"]).strip())
+                        if row.get("type") == "custom-title" and row.get("customTitle"):
+                            titles.add(str(row["customTitle"]).strip())
                         if not folder and row.get("cwd"):
                             folder = str(row["cwd"])
             except OSError:
                 continue
             fresh[real] = [mtime, folder, sorted(titles)]
-    _write_json(cache_path, {"files": fresh})
+    _write_json(cache_path, {"version": TITLES_VERSION, "files": fresh})
     votes: dict[str, dict[str, int]] = {}
     for _, folder, titles in fresh.values():
         for title in titles:

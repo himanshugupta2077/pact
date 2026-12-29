@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -91,6 +92,21 @@ class TranscriptTests(unittest.TestCase):
             self.assertEqual(context.claude_titles([str(base)], cache), {"Name the company": f"{HOME}/code/company"})
             self.assertTrue(cache.is_file())
             self.assertEqual(context.claude_titles([str(base)], cache), {"Name the company": f"{HOME}/code/company"})
+
+    def test_reads_the_name_a_chat_was_given(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "claude"
+            folder = base / "projects" / "-code-company"
+            folder.mkdir(parents=True)
+            path = folder / "a.jsonl"
+            path.write_text("\n".join(json.dumps(x) for x in [
+                {"type": "user", "cwd": f"{HOME}/code/company"},
+                {"type": "custom-title", "customTitle": "Pricing page"},
+            ]) + "\n")
+            cache = Path(tmp) / "cache.json"
+            # An index saved before names were read has no version: the transcript is read again.
+            cache.write_text(json.dumps({"files": {os.path.realpath(path): [path.stat().st_mtime, f"{HOME}/code/company", []]}}))
+            self.assertEqual(context.claude_titles([str(base)], cache), {"Pricing page": f"{HOME}/code/company"})
 
 
 if __name__ == "__main__":
