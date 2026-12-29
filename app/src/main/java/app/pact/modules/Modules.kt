@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 /** Pact's parts, each switched on or off on its own. */
 enum class Module(val id: String, val title: String, val blurb: String, val defaultOn: Boolean) {
     SCREEN_TIME("screen-time", "Screen time", "Counts time in each app and sends the day to your server.", true),
+    DAILY_TIMERS("daily-timers", "Daily timers", "The Mac's three daily limits, counted down in the status bar and the notifications.", true),
     LIMITS("limits", "Limits", "Blocks an app or group when its daily time or hours run out.", false),
     WEBSITES("websites", "Websites", "Closes blocked sites in browsers.", true),
     BLACK_AND_WHITE("black-and-white", "Black and white", "Keeps the screen grey, with color for calls, photos and chosen apps.", true),

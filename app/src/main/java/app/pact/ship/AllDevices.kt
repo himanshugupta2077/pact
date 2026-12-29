@@ -166,17 +166,25 @@ object AllDevices {
      * earlier day keeps only the phone.
      */
     fun live(context: Context): AllDevicesDay? {
+        val phone = phoneNow(context) ?: return cached(context)
+        return withLocalPhone(cached(context), PhoneShip(context).deviceId(), phone.perCategory)
+    }
+
+    /** This phone's seconds so far today by category, and the category in front at [atMs] (null when it is locked or off). */
+    class PhoneNow(val perCategory: Map<String, Double>, val front: String?, val atMs: Long)
+
+    fun phoneNow(context: Context): PhoneNow? {
         val pact = context.applicationContext as PactApp
         val now = System.currentTimeMillis()
-        val spans = runCatching { pact.usage.foregroundSpans(startOfDayMs(now), now) }.getOrNull()
-            ?: return cached(context)
+        val spans = runCatching { pact.usage.foregroundSpans(startOfDayMs(now), now) }.getOrNull() ?: return null
         val perCategory = HashMap<String, Double>()
         for (span in mergeSpans(spans)) {
-            val label = labelOf(context, span.packageName)
-            val category = categoryFor(span.packageName, label)
+            val category = categoryFor(span.packageName, labelOf(context, span.packageName))
             perCategory[category] = (perCategory[category] ?: 0.0) + (span.endMs - span.startMs) / 1000.0
         }
-        return withLocalPhone(cached(context), PhoneShip(context).deviceId(), perCategory)
+        // A stretch still open is cut at now; any other ended earlier.
+        val front = frontPackage(spans, now)?.let { categoryFor(it, labelOf(context, it)) }
+        return PhoneNow(perCategory, front, now)
     }
 
     private val labels = java.util.concurrent.ConcurrentHashMap<String, String>()

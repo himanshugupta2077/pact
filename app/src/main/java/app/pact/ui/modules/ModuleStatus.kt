@@ -18,6 +18,9 @@ import app.pact.helper.Helper
 import app.pact.hotspot.Relay
 import app.pact.modules.Module
 import app.pact.outbox.OutboxClient
+import app.pact.timers.DayTimers
+import app.pact.timers.timerWords
+import app.pact.util.hasUsageAccess
 
 /** Traffic-light meaning, the same on every screen. */
 enum class Tone { GOOD, WATCH, BAD, ACTIVE, OFF }
@@ -95,6 +98,15 @@ object ModuleStatuses {
                 last == 0L -> ModuleStatus(Tone.WATCH, short(screenMs), "today · not sent yet")
                 ago > 30 -> ModuleStatus(Tone.WATCH, short(screenMs), "today · last sent ${agoText(ago)}")
                 else -> ModuleStatus(Tone.GOOD, short(screenMs), "today · sent ${agoText(ago)}")
+            }
+        }
+        Module.DAILY_TIMERS -> {
+            val running = DayTimers.lines.value.firstOrNull { it.running }
+            when {
+                !hasUsageAccess(app) -> ModuleStatus(Tone.BAD, "No usage access", "· see Permissions")
+                !DayTimers.chipAllowed(app) -> ModuleStatus(Tone.WATCH, "No status bar chip", "· live notifications are off for Pact")
+                running != null -> ModuleStatus(Tone.GOOD, running.name, "· ${timerWords(running.leftS)}")
+                else -> ModuleStatus(Tone.GOOD, "Paused", "· nothing that counts is open")
             }
         }
         Module.LIMITS -> {

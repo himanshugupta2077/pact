@@ -61,6 +61,10 @@ fun mergeSpans(spans: List<UsageSpan>, gapMs: Long = 2_000L): List<UsageSpan> {
     return merged
 }
 
+/** The app in front at [now]: its stretch is the one still open then. Not the lock screen. */
+fun frontPackage(spans: List<UsageSpan>, now: Long): String? =
+    spans.lastOrNull { it.endMs >= now }?.packageName?.takeIf { it !in SKIP_PACKAGES }
+
 private fun seconds(ms: Long): Double = round(ms / 100.0) / 10.0
 
 private val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")

@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import app.pact.PactApp
 import app.pact.data.FocusStore
 import app.pact.modules.Module
+import app.pact.timers.DayTimers
 import app.pact.widget.PactWidget
 
 class PactAccessibilityService : AccessibilityService() {
@@ -162,6 +163,7 @@ class PactAccessibilityService : AccessibilityService() {
             return
         }
         val top = topUserPackage()
+        DayTimers.front(top)
         // Switches this service off, so nothing else runs until the payment app is left.
         if (top != null && app.modules.isOn(Module.PAYMENT) && top in app.focus.paymentApps.value &&
             BankMode.enter(this, top)

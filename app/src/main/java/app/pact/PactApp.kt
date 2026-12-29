@@ -42,6 +42,7 @@ import app.pact.ship.AllDevices
 import app.pact.ship.ClaudeUsage
 import app.pact.ship.MacStatus
 import app.pact.ship.PhoneShip
+import app.pact.timers.DayTimers
 import app.pact.util.hasUsageAccess
 import app.pact.widget.ClaudeWidget
 import app.pact.widget.MacWidget
@@ -192,6 +193,7 @@ open class PactApp : Application() {
             }
         }
         scope.launch { CallWatch.watch(this@PactApp) }
+        scope.launch { DayTimers.watch(this@PactApp) }
     }
 
     /** Hotspot needs a foreground service; the helper is stopped when its module goes off. */

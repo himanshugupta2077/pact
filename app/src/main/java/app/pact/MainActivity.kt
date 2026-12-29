@@ -31,6 +31,7 @@ import app.pact.ui.detail.AppDetailScreen
 import app.pact.ui.groups.GroupEditScreen
 import app.pact.ui.groups.GroupListScreen
 import app.pact.modules.Module
+import app.pact.timers.DayTimers
 import app.pact.ui.modules.BlackAndWhiteContent
 import app.pact.ui.modules.HelperContent
 import app.pact.ui.modules.HotspotContent
@@ -43,6 +44,7 @@ import app.pact.ui.modules.RecordingsScreen
 import app.pact.ui.modules.ModulesScreen
 import app.pact.ui.modules.PaymentContent
 import app.pact.ui.modules.ProtectionContent
+import app.pact.ui.modules.TimersContent
 import app.pact.ui.modules.WebsitesContent
 import app.pact.ui.home.HomeScreen
 import app.pact.ui.outbox.OutboxScreen
@@ -105,6 +107,9 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
     LaunchedEffect(openRequest) {
         if (openRequest == ScreenWidget.OPEN_SCREEN_TIME && startDest == "home") {
             navController.navigate("screen-time") { launchSingleTop = true }
+        }
+        if (openRequest == DayTimers.OPEN && startDest == "home") {
+            navController.navigate("module/${Module.DAILY_TIMERS.id}") { launchSingleTop = true }
         }
         if (openRequest == "recordings") navController.navigate("recordings") { launchSingleTop = true }
         // A date reminder was tapped.
@@ -268,6 +273,7 @@ private fun PactNav(openRequest: String?, onOpened: () -> Unit) {
                         onOpenApps = { navController.navigate("apps") { launchSingleTop = true } },
                         onOpenGroups = { navController.navigate("groups") { launchSingleTop = true } },
                     )
+                    Module.DAILY_TIMERS -> TimersContent()
                     Module.WEBSITES -> WebsitesContent(app)
                     Module.BLACK_AND_WHITE -> BlackAndWhiteContent(app)
                     Module.PAYMENT -> PaymentContent(app)

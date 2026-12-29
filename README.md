@@ -27,6 +27,7 @@ The second cube (`life/Finance.kt`, `ui/finance/`), as tall as it needs, up to h
 | Module | Id | What it does |
 |---|---|---|
 | Screen time | `screen-time` | Counts time per app, uploads the day to the VPS every 5 minutes, and shows today on every device (page and home-screen widget) |
+| Daily timers | `daily-timers` | Three daily limits (work, own company, everything else), counted across every device and shown in the status bar and the notifications (below) |
 | Limits | `limits` | Daily limits and blocked hours for apps and groups, and each group's websites (items 1–5 and 8 below) |
 | Websites | `websites` | Item 6 below |
 | Black and white | `black-and-white` | Item 7 below |
@@ -38,6 +39,15 @@ The second cube (`life/Finance.kt`, `ui/finance/`), as tall as it needs, up to h
 | Instagram to Mac | `mac-alerts` | Sends each Instagram notification to the Mac over Tailscale and clears it on the phone. The Mac (mac-menu-toolkit, Instagram alerts) decides who to alert for. Needs `macAlertUrl` in `pact.local.json` and the Mac's token in `files/macalert/token` (below) |
 | Codes to Mac | `code-to-mac` | Copies the one-time code in a new text message to the Mac's clipboard. Same Mac address and token as Instagram to Mac, plus one permission (below) |
 | Outbox | `outbox` | Messages an AI drafted on the Mac (Slack, email, Teams): review, edit, redo and send them from the phone. Needs `hubUrl` in `pact.local.json` and the Mac's token in `files/hub/token` (below) |
+
+### Daily timers
+
+The Mac menu bar's three daily timers, on the phone (`timers/`). One runs at a time, following the app in front: Screen time's Work class, its Business bucket, and everything else. Calls and chats with people have no timer.
+
+- **One notification, always there.** It is an Android 16 live update: closed, the running timer is a chip in the status bar with its badge and its seconds counting down; open, it is the card on top, with what's left on all three. The last one never shows seconds. When nothing counts, the timer that ran last shows as paused, with an outlined badge. Past its limit a timer counts up, `+0:12`. Android hides the chip while Pact itself is open. Swiped away, the card comes back within half a minute; the module's switch takes it off for good.
+- **What counts.** Android's usage events say both what is in front and for how long, the same clock as the uploads, so it goes on in payment mode, when accessibility is off. Other devices come from `/summary`. The Mac also gives its own live seconds at `/remote?only=timers`, asked at unlock and every 5 minutes, and the newer of its two readings counts.
+- **From the Mac.** The names, badges and limits are set there. The phone keeps the last answer. No alert on the phone at a limit: the Mac sends one.
+- With the screen off or locked it stands still and nothing wakes the phone.
 
 ### Kill switch
 

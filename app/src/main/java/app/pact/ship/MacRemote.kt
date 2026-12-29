@@ -131,6 +131,18 @@ object MacRemote {
         true
     }.getOrDefault(false)
 
+    /** The Mac's daily timers as it sends them, or null when it can't be reached. Blocking. */
+    fun timers(context: Context): String? = runCatching {
+        val conn = open(context, "?only=timers") ?: return null
+        try {
+            conn.connectTimeout = 1_500
+            conn.readTimeout = 3_000
+            if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().readText() else null
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
     /** A tap: "down", "up", "mute", "playpause", "next" or "prev". Draws its result at once, then sends it. */
     fun tap(context: Context, action: String) {
         val app = context.applicationContext
