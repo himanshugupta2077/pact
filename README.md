@@ -207,7 +207,7 @@ On the VPS:
 
 `activityRoot` defaults to `/var/lib/pact/activity`. This machine's real path is `activityRoot` in `pact.local.json`.
 
-YouTube in a browser and the YouTube or JioHotstar apps use the same category name, so a later phone or laptop collector adds to the same total. Chrome and Safari count from the window title until their ActivityWatch browser extensions are installed.
+YouTube in a browser and the YouTube or JioHotstar apps use the same category name, so a later phone or laptop collector adds to the same total. Chrome and Safari need no browser extension: the window watcher reads the front tab's address. Addresses are uploaded without their query, and paths of local files are not uploaded.
 
 ## Mac widget
 
@@ -231,7 +231,7 @@ How it gets there:
 
 - The menu bar (mac-menu-toolkit) writes `screen-rules.json` beside `activityRoot` whenever its sorting changes: category -> bucket -> class, names, the time-pass limit. No titles, URLs or durations. The Mac stays the only place that decides.
 - The phone receiver answers `GET /summary?day=YYYY-MM-DD` with the same bearer token as uploads: totals per device and class, a week, and the category -> class map.
-- Terminal time is sorted by project folder on the Mac (`collector/context.py`: Rex tab folders, Claude Code session titles), so office and personal work in the same terminal land in different buckets.
+- Time is sorted by what was open, not by the app (`collector/context.py`, on the Mac): a terminal by its project folder, an Obsidian note by its folder in the vault, a page or file by a telling word in its title or address. So office and personal work in the same terminal, browser or notes app land in different buckets.
 - Pact fetches it after each upload and at unlock, and counts its own line from live usage, so the phone part never waits for an upload. Other devices show as of the last fetch.
 
 ## Nothing Phone

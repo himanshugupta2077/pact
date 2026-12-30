@@ -1,7 +1,9 @@
-"""Which project a terminal minute belonged to, worked out on the Mac at collection time.
+"""What a minute on the Mac was about, worked out on the Mac at collection time.
 
-A terminal is used for every kind of work, so its app name says nothing. The folder
-its program runs in does. Signals, strongest first:
+A terminal, a browser or a notes app is used for every kind of work, so its name says
+nothing. What is open in it does.
+
+Terminals take the project whose folder the program runs in. Signals, strongest first:
 
 1. Rex: each run snapshots every tab's label and the working folder of its program
    (`rex block call ... process`) and keeps them, so a tab closed earlier still resolves.
@@ -13,17 +15,30 @@ its program runs in does. Signals, strongest first:
 5. A generic title ("Claude Code", blank) takes the nearest resolved terminal minute
    within 10 minutes.
 
-Only the project id leaves the Mac, as the category `project:<id>`. Transcripts, folders
-and tab names stay here. Private paths come from pact.local.json:
+A note in Obsidian and a page opened from a file take the project whose folder they are in.
+
+Everything else that shows a title (pages, documents, terminals in no project) takes a
+side, work or business, from a telling word in the title or address: a company's name, a
+colleague's, a tool only used there. Without one it counts by its app or site.
+
+What the user moved by hand beats all of this. The menu bar app keeps those in moved.json
+beside this module's other state; here they are only read. A side goes on the end of the
+category, `site:claude.ai@work`.
+
+Only the category leaves the Mac. Transcripts, folders, notes and tab names stay here.
+Private paths come from pact.local.json:
 
   "projectsFile":  a JSON list of {"id", "path"} (or {"projects": [...]})
   "claudeDirs":    Claude config folders that hold projects/*.jsonl
   "projectRoots":  folders whose direct children are projects when no entry matches
   "rexSessionProjects": {"<session prefix>": "<project id>"}
+  "folderProjects": {"<folder>": "<project id>"}, for folders the projects file doesn't list
+  "sideWords": {"business": ["<word>", ...], "work": [...]}, the first side with a match wins
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -32,6 +47,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import unquote, urlparse
 
 TERMINAL_APPS = frozenset({
     "rex", "ghostty", "terminal", "iterm2", "iterm", "warp", "alacritty", "kitty", "wezterm",
@@ -44,6 +60,20 @@ KEEP_TABS_DAYS = 14
 REX_APP = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
 # Raised when the title index reads more from a transcript, so unchanged ones are read again.
 TITLES_VERSION = 2
+SIDES = ("work", "business", "other")
+# These are what they are, whatever is open in them: video, music, social, games, and the
+# apps for talking to people.
+BY_NAME = frozenset({
+    "youtube", "hotstar", "netflix", "primevideo", "disney", "twitch", "tiktok", "spotify", "video",
+    "instagram", "facebook", "reddit", "twitter", "whatsapp", "discord",
+    "app:slack", "app:microsoft-teams", "app:microsoft-outlook", "app:zoom-us", "app:facetime",
+    "app:messages", "app:phone", "app:telegram", "app:signal", "app:steam", "app:spotify", "app:music",
+    "app:system-settings", "app:usernotificationcenter", "app:bitwarden", "app:unknown",
+})
+OBSIDIAN_CONFIG = Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json"
+_OBSIDIAN = re.compile(r"^(?P<note>.+) - (?P<vault>.+?) - Obsidian(?: v?[\d.]+)?$")
+# Browsers put these around a page's own title, and they come and go while it is open.
+_NOISE = re.compile(r"^(?:\(\d+\+?\)|[●•*])\s*|\s+- (?:Audio playing|High memory usage.*|\d+ new items?)$")
 STATE_DIR = Path.home() / "Library" / "Application Support" / "pact-aw" / "context"
 
 
@@ -61,6 +91,81 @@ def split_rex(title: str) -> tuple[str, str]:
         tab, session = title.rsplit(" - ", 1)
         return tab.strip(), session.strip()
     return title.strip(), ""
+
+
+def item_name(app: str, title: str) -> str:
+    """The note, page, file or chat on screen, or "" when the title doesn't name one."""
+    name = slug(app)
+    text = (title or "").strip()
+    if name == "obsidian":
+        match = _OBSIDIAN.match(text)
+        note = match.group("note") if match else ""
+        return "" if note in {"New tab", "No file"} else note
+    if name in TERMINAL_APPS:
+        text = core_title(split_rex(text)[0] if name == "rex" else text)
+        # Not names: "Claude Code", "zsh ~/project-scripts", "Window 8003c5b9", Rex's own settings.
+        if text.casefold() in GENERIC_TITLES or re.search(r"[~/…]|^Window [0-9a-f]{8}$|^Settings\b", text):
+            return ""
+        return text
+    before = None
+    while before != text:
+        before, text = text, _NOISE.sub("", text).strip()
+    return "" if text.casefold() in {"new tab", "untitled", app.casefold()} else text
+
+
+def item_address(url: str) -> str:
+    """Host and path, without the query, which changes while a page stays the same."""
+    parts = urlparse(url or "")
+    return unquote(f"{parts.netloc}{parts.path}").rstrip("/")[:160]
+
+
+def item_key(app: str, title: str, url: str = "") -> str:
+    """Names an item in moved.json without holding its title."""
+    name = item_name(app, title)
+    if not name:
+        return ""
+    return hashlib.sha256(f"{name}\n{item_address(url)}".encode("utf-8")).hexdigest()[:20]
+
+
+class Notes:
+    """Note name -> its folder, in every Obsidian vault on this Mac."""
+
+    def __init__(self, vaults: Iterable[str]) -> None:
+        self.vaults = {os.path.basename(os.path.normpath(v)): os.path.normpath(v) for v in vaults}
+        self.folders: dict[str, dict[str, str]] = {}
+
+    @classmethod
+    def load(cls, config: Path = OBSIDIAN_CONFIG) -> "Notes":
+        vaults = _read_json(config).get("vaults")
+        rows = vaults.values() if isinstance(vaults, dict) else []
+        return cls(str(row["path"]) for row in rows if isinstance(row, dict) and row.get("path"))
+
+    def folder(self, title: str) -> str:
+        """The folder of the note in an Obsidian window title, or "" when it can't be told."""
+        match = _OBSIDIAN.match((title or "").strip())
+        root = self.vaults.get(match.group("vault")) if match else None
+        if not match or not root:
+            return ""
+        if root not in self.folders:
+            self.folders[root] = self._index(root)
+        return self.folders[root].get(match.group("note"), "")
+
+    @staticmethod
+    def _index(root: str) -> dict[str, str]:
+        found: dict[str, tuple[float, str]] = {}
+        for folder, inside, files in os.walk(root):
+            inside[:] = [name for name in inside if not name.startswith(".")]
+            for file in files:
+                # Obsidian shows a note without ".md" and other files by their whole name.
+                name = file[:-3] if file.endswith(".md") else file
+                try:
+                    changed = os.stat(os.path.join(folder, file)).st_mtime
+                except OSError:
+                    continue
+                # Two notes with one name: the one changed last is likelier to be open.
+                if name not in found or changed > found[name][0]:
+                    found[name] = (changed, folder)
+        return {name: folder for name, (_, folder) in found.items()}
 
 
 class Projects:
@@ -94,8 +199,8 @@ class Projects:
         return os.path.normpath(path)
 
     @classmethod
-    def load(cls, path: str, roots: Iterable[str] = ()) -> "Projects":
-        entries: list[tuple[str, str]] = []
+    def load(cls, path: str, roots: Iterable[str] = (), folders: dict | None = None) -> "Projects":
+        entries = [(str(project_id), str(folder)) for folder, project_id in (folders or {}).items()]
         if path:
             try:
                 raw = json.loads(Path(os.path.expanduser(path)).read_text(encoding="utf-8"))
@@ -123,6 +228,12 @@ class Projects:
                 first = full[len(root) + 1:].split(os.sep, 1)[0]
                 return slug(first) or "home"
         return slug(os.path.basename(full)) or "home"
+
+    def listed(self, folder: str) -> str | None:
+        """As for_folder, but None for a folder that is in no project."""
+        full = self._expand(folder)
+        inside = [path for path, _ in self.entries] + [root + os.sep for root in self.roots]
+        return self.for_folder(full) if any(full == p or full.startswith(p.rstrip(os.sep) + os.sep) for p in inside) else None
 
     def for_name(self, name: str) -> str | None:
         return self.by_name.get(name.strip())
@@ -257,6 +368,13 @@ def claude_titles(dirs: Iterable[str], cache_path: Path) -> dict[str, str]:
     return out
 
 
+def undecided(category: str) -> bool:
+    """Whether the category alone doesn't say what the time was about."""
+    if category.startswith("project:"):
+        return category == "project:home"
+    return category not in BY_NAME and "@" not in category
+
+
 class Resolver:
     def __init__(
         self,
@@ -264,11 +382,21 @@ class Resolver:
         rex_tabs: dict[str, str],
         titles: dict[str, str],
         session_projects: dict[str, str] | None = None,
+        notes: Notes | None = None,
+        moved: dict[str, str] | None = None,
+        words: dict[str, list[str]] | None = None,
     ) -> None:
         self.projects = projects
         self.rex_tabs = rex_tabs
         self.titles = titles
         self.session_projects = session_projects or {}
+        self.notes = notes or Notes([])
+        self.moved = moved or {}
+        self.words = {
+            side: [(len(str(word)), re.compile(rf"(?<![a-z0-9]){re.escape(str(word).casefold())}(?![a-z0-9])")) for word in found]
+            for side, found in (words or {}).items()
+            if side in SIDES and isinstance(found, list)
+        }
 
     def project(self, app: str, title: str) -> str | None:
         name = slug(app)
@@ -298,8 +426,39 @@ class Resolver:
             return self.projects.for_tab(text)
         return None
 
+    def opened(self, app: str, title: str, url: str) -> str | None:
+        """The project of a note, or of a page opened from a file."""
+        if slug(app) == "obsidian":
+            folder = self.notes.folder(title)
+            return self.projects.for_folder(folder) if folder else None
+        if url.startswith("file://"):
+            return self.projects.listed(os.path.dirname(unquote(urlparse(url).path)))
+        return None
+
+    def by_word(self, app: str, title: str, url: str) -> str | None:
+        """The first side with a word in the title or address."""
+        name = item_name(app, title).casefold()
+        # A short word such as a company's initials means something else in an address ("/pl/").
+        text = f"{name}\n{item_address(url).casefold()}"
+        for side, words in self.words.items():
+            if any(word.search(text if size > 3 else name) for size, word in words):
+                return side
+        return None
+
     def refine(self, spans: list) -> None:
-        """Gives terminal spans the category project:<id>. Spans are in time order."""
+        """Gives spans the category of what was open in them. Spans are in time order."""
+        self._terminals(spans)
+        for span in spans:
+            project_id = self.opened(span.app, span.title, span.url)
+            if project_id:
+                span.category = f"project:{project_id}"
+            side = self.moved.get(item_key(span.app, span.title, span.url))
+            if side not in SIDES:
+                side = self.by_word(span.app, span.title, span.url) if undecided(span.category) else None
+            if side:
+                span.category += "@" + side
+
+    def _terminals(self, spans: list) -> None:
         resolved: list[tuple[float, float, str]] = []
         pending = []
         for span in spans:
@@ -324,7 +483,10 @@ class Resolver:
 def load_resolver(config: dict, state_dir: Path = STATE_DIR, now: float | None = None) -> Resolver:
     """Snapshots Rex, refreshes the title index, and returns a resolver. Never raises."""
     now = now or time.time()
-    projects = Projects.load(str(config.get("projectsFile") or ""), config.get("projectRoots") or [])
+    folders = config.get("folderProjects")
+    projects = Projects.load(
+        str(config.get("projectsFile") or ""), config.get("projectRoots") or [], folders if isinstance(folders, dict) else {}
+    )
     tabs_path = state_dir / "rex-tabs.json"
     kept = _read_json(tabs_path).get("tabs") or {}
     try:
@@ -344,9 +506,13 @@ def load_resolver(config: dict, state_dir: Path = STATE_DIR, now: float | None =
     except OSError:
         titles = {}
     sessions = config.get("rexSessionProjects")
+    words = config.get("sideWords")
     return Resolver(
         projects,
         {k: v["cwd"] for k, v in kept.items()},
         titles,
         sessions if isinstance(sessions, dict) else {},
+        Notes.load(),
+        _read_json(state_dir / "moved.json"),
+        words if isinstance(words, dict) else {},
     )

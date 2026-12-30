@@ -38,9 +38,20 @@ Schema is `1`. Mac files use `source` `activitywatch`. Phone files uploaded by P
 
 The phone receiver allowlist is `allowedDeviceIds` in `pact.local.json`. `install_phone_ship.py` writes that list to `<remoteDir>/allowed-devices`. With no list, any well-formed device id is accepted.
 
-## Terminal time by project (`context.py`, Mac only)
+## What was open (`context.py`, Mac only)
 
-A terminal is used for every kind of work, so `aw_ship.py` re-labels terminal segments (Rex, Ghostty, Terminal, iTerm…) as `project:<id>` before upload. Each run snapshots every Rex tab's working folder (`rex block call -s <session> -b <block> process`) into `~/Library/Application Support/pact-aw/context/rex-tabs.json` (kept 14 days), and indexes Claude Code transcripts (`{"type":"ai-title"}` next to the session's `cwd`) into `claude-titles.json`. Folder -> project uses `projectsFile` (longest path; a folder several projects share takes the folder's name). Then: Codex/Grok "… | folder" titles, a path in the title, `rexSessionProjects` session prefixes, a tab label's leading words, and last, a generic title takes the nearest resolved minute within 10 minutes. Only the id leaves the Mac. Settings are in `pact.local.json` (`projectsFile`, `claudeDirs`, `projectRoots`, `rexSessionProjects`). Editor and password-manager titles (`PRIVATE_TITLE_APPS` in `aw_usage.py`) are blanked before upload.
+An app name says nothing about the work done in it, so before upload each segment takes the category of what was open. First match wins:
+
+1. An item the user moved by hand (`moved.json`): the side `work`, `business` or `other`.
+2. A project folder: `project:<id>`. Terminals as below; an Obsidian note by its folder in the vault (vaults come from Obsidian's own config; two notes with one name: the one changed last); a page opened from a file by the file's folder.
+3. A word from `sideWords` in the title or address, on anything else that shows a title: a side. Whole words, any case. Words of 3 letters or fewer count in titles only.
+4. The app or site, as before.
+
+A side goes on the end of the category: `site:claude.ai@work`, `app:finder@business`. The Mac menu bar maps it (`splitSide` in mac-menu-toolkit). Video, social and chat apps (`BY_NAME`) take a side only by hand. A video with a side still counts while hands are off.
+
+`~/Library/Application Support/pact-aw/context/moved.json` is `{"<item_key>": "<side>"}`, written by the menu bar app. A key is a hash of the title and the address without its query. `folderProjects` in `pact.local.json` gives a project to folders the projects file doesn't list. Notes, titles, keys and file paths never go in a category.
+
+Terminals: A terminal is used for every kind of work, so `aw_ship.py` re-labels terminal segments (Rex, Ghostty, Terminal, iTerm…) as `project:<id>` before upload. Each run snapshots every Rex tab's working folder (`rex block call -s <session> -b <block> process`) into `~/Library/Application Support/pact-aw/context/rex-tabs.json` (kept 14 days), and indexes Claude Code transcripts (`{"type":"ai-title"}` next to the session's `cwd`) into `claude-titles.json`. Folder -> project uses `projectsFile` (longest path; a folder several projects share takes the folder's name). Then: Codex/Grok "… | folder" titles, a path in the title, `rexSessionProjects` session prefixes, a tab label's leading words, and last, a generic title takes the nearest resolved minute within 10 minutes. Only the id leaves the Mac. Settings are in `pact.local.json` (`projectsFile`, `claudeDirs`, `projectRoots`, `rexSessionProjects`). Editor and password-manager titles (`PRIVATE_TITLE_APPS` in `aw_usage.py`) are blanked before upload.
 
 ## Reading it back
 
@@ -57,6 +68,7 @@ The receiver also keeps small JSON documents for the phone, with the same token:
 - Android: UsageStats sessions are already foreground time. There is no AFK bucket. Lock UI is dropped (`loginwindow`, `ScreenSaverEngine`, `com.android.systemui`).
 - Same category names on purpose: `com.google.android.youtube` and YouTube Music → `youtube`; Netflix, WhatsApp, Instagram, Hotstar, Spotify, GitHub, ChatGPT likewise. Zen on the Mac is a Firefox build; its tabs are in `aw-watcher-web-firefox_*`.
 - Browser URLs beat the app name. A terminal title that mentions YouTube stays the terminal.
+- A window that knows its own address (Chrome, Safari) uses that; the browser extension fills in for the rest (Zen, Firefox).
 
 ## Run
 

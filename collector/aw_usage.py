@@ -223,7 +223,7 @@ def browser_from_bucket(bucket_id: str) -> str:
 
 def domain_of(url: str) -> str:
     raw = (url or "").strip()
-    if not raw or raw.startswith(("about:", "chrome:", "edge:", "moz-extension:", "file:")):
+    if not raw or raw.startswith(("about:", "chrome:", "chrome-extension:", "edge:", "moz-extension:", "file:")):
         return ""
     # Android's web watcher stores the address bar without a scheme.
     if "://" not in raw:
@@ -236,6 +236,11 @@ def domain_of(url: str) -> str:
     if host.startswith("www."):
         host = host[4:]
     return host
+
+
+def page_address(url: str) -> str:
+    """Without the query and fragment, which can hold sign-in codes."""
+    return re.split(r"[?#]", (url or "").strip(), maxsplit=1)[0][:2000]
 
 
 def match_domain(host: str) -> str:
@@ -438,12 +443,16 @@ def window_spans(events: list[dict], now: float, lo: float, hi: float) -> list[S
         if app.casefold() in SKIP_APPS or package in SKIP_PACKAGES:
             continue
         title = str(data.get("title") or "")[:300]
+        # The Mac watcher reads the front tab's address from Chrome and Safari itself.
+        url = str(data.get("url") or "")[:2000]
         spans.append(
             Span(
                 start=clipped[0],
                 end=clipped[1],
                 app=app,
                 title=title,
+                url=url,
+                domain=domain_of(url),
                 package=package,
                 browser=browser_key(app) or browser_for_package(package),
             )
@@ -533,7 +542,8 @@ def web_spans(events: list[dict], browser: str, now: float, lo: float, hi: float
 def paint_urls(windows: list[Span], webs_by_browser: dict[str, list[Span]]) -> list[Span]:
     painted: list[Span] = []
     for window in windows:
-        webs = webs_by_browser.get(window.browser) if window.browser else None
+        # A window that knows its own address needs no browser extension.
+        webs = webs_by_browser.get(window.browser) if window.browser and not window.url else None
         if not webs:
             painted.append(window)
             continue
@@ -586,7 +596,8 @@ def _screen_pieces(
         engaged_parts = intersect_interval(span.start, span.end, not_afk)
     else:
         engaged_parts = [(span.start, span.end)]
-    media = span.category in MEDIA_CATEGORIES
+    # "youtube@work" is still a video.
+    media = span.category.split("@", 1)[0] in MEDIA_CATEGORIES
     if media or not afk_available:
         return [span]
     return [span.copy(start=s, end=e) for s, e in engaged_parts]
@@ -632,8 +643,12 @@ def build_report(
     aw_version: str = "",
     platform: str = "macos",
     refine=None,
+    private_titles: bool = False,
 ) -> dict:
-    """refine, when given, may change span categories in place (see context.py)."""
+    """refine, when given, may change span categories in place (see context.py).
+
+    private_titles keeps the titles and file paths that must not leave this machine. Never upload
+    that report."""
     if now.tzinfo is None or day_start.tzinfo is None:
         raise ValueError("now and day_start must be timezone-aware")
     lo = day_start.timestamp()
@@ -735,8 +750,8 @@ def build_report(
                 "end": iso(span.end),
                 "seconds": round(span.end - span.start, 1),
                 "app": span.app,
-                "title": "" if app_slug(span.app) in PRIVATE_TITLE_APPS else span.title,
-                "url": span.url,
+                "title": span.title if private_titles or app_slug(span.app) not in PRIVATE_TITLE_APPS else "",
+                "url": "" if span.url.startswith("file:") and not private_titles else page_address(span.url),
                 "domain": span.domain,
                 "category": span.category,
             }

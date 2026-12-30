@@ -40,6 +40,7 @@ def report(
     afk: dict | None = None,
     web: dict | None = None,
     now: datetime | None = None,
+    refine=None,
 ) -> dict:
     return aw_usage.build_report(
         device_id="device-12345678",
@@ -54,6 +55,7 @@ def report(
         now=now or NOW,
         day_start=DAY_START,
         day_end=DAY_START + timedelta(days=1),
+        refine=refine,
     )
 
 
@@ -121,6 +123,38 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(titles["Ghostty"], "code")
         self.assertEqual(cat(rep, "app:sublime-text"), 60.0)
         self.assertNotIn("hunter2", json.dumps(rep))
+
+    def test_a_window_with_its_own_address(self):
+        start = at(15)
+        windows = {
+            "aw-watcher-window_mac.local": [
+                event(start, 60, app="Google Chrome", title="Plan", url="https://docs.google.com/d/1?code=s3cret#top"),
+                event(start + timedelta(seconds=60), 60, app="Google Chrome", title="Guide", url="file:///Users/me/guide.html"),
+                event(start + timedelta(seconds=120), 60, app="Google Chrome", title="New Tab", url="chrome://newtab/"),
+            ]
+        }
+        # An extension that lags behind doesn't win over the window's own address.
+        web = {"aw-watcher-web-chrome_mac.local": [event(start, 180, url="https://old.example/", title="Old")]}
+        afk = {"aw-watcher-afk_mac.local": [event(start, 180, status="not-afk")]}
+        rep = report(windows=windows, web=web, afk=afk)
+        self.assertEqual(cat(rep, "site:docs.google.com"), 60.0)
+        self.assertEqual(cat(rep, "app:google-chrome"), 120.0)
+        self.assertEqual([seg["url"] for seg in rep["segments"]], ["https://docs.google.com/d/1", "", "chrome://newtab/"])
+        self.assertNotIn("s3cret", json.dumps(rep))
+
+    def test_a_sorted_video_still_counts_without_input(self):
+        start = at(15)
+
+        def refine(spans):
+            for one in spans:
+                one.category += "@work"
+
+        rep = report(
+            windows={"aw-watcher-window_mac.local": [event(start, 100, app="Netflix", title="x")]},
+            afk={"aw-watcher-afk_mac.local": [event(start, 100, status="afk")]},
+            refine=refine,
+        )
+        self.assertEqual(cat(rep, "netflix@work"), 100.0)
 
     def test_engaged_editor_counts(self):
         start = at(15)

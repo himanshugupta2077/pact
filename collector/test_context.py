@@ -77,6 +77,88 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual([s.category for s in spans], ["project:work-audit", "project:work-audit", "app:ghostty", "app:zen"])
 
 
+class ItemTests(unittest.TestCase):
+    def test_a_note_counts_by_its_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "Vault"
+            for folder, note in (("Work/Acme", "Weekly update.md"), ("Personal", "Moving - Country report.md"), ("Work/Acme", "plan.pdf")):
+                (vault / folder).mkdir(parents=True, exist_ok=True)
+                (vault / folder / note).write_text("x")
+            projects = context.Projects([("work-notes", str(vault / "Work")), ("vault", str(vault))], home=HOME)
+            resolver = context.Resolver(projects, {}, {}, notes=context.Notes([str(vault)]))
+            spans = [
+                span(0, 10, "Obsidian", "Weekly update - Vault - Obsidian 1.16.2"),
+                span(10, 20, "Obsidian", "Moving - Country report - Vault - Obsidian 1.16.2"),
+                span(20, 30, "Obsidian", "plan.pdf - Vault - Obsidian v1.9"),
+                span(30, 40, "Obsidian", "New tab - Vault - Obsidian 1.16.2"),
+            ]
+            resolver.refine(spans)
+            self.assertEqual(
+                [s.category for s in spans], ["project:work-notes", "project:vault", "project:work-notes", "app:obsidian"]
+            )
+
+    def test_a_page_from_a_file_counts_by_its_folder(self):
+        opened = context.Resolver(PROJECTS, {}, {}).opened
+        self.assertEqual(opened("Google Chrome", "Guide", f"file://{HOME}/code/company/guide.html"), "company")
+        self.assertEqual(opened("Google Chrome", "Guide", f"file://{HOME}/code/side%20thing/a.html"), "side-thing")
+        self.assertIsNone(opened("Google Chrome", "Guide", f"file://{HOME}/Downloads/guide.html"))
+        self.assertIsNone(opened("Google Chrome", "Guide", "https://example.com/guide.html"))
+
+    def test_names_and_keys(self):
+        name, key = context.item_name, context.item_key
+        self.assertEqual(name("Obsidian", "Trip - Vault - Obsidian 1.16.2"), "Trip")
+        self.assertEqual(name("Rex", "✳ Trip research - Personal"), "Trip research")
+        self.assertEqual(name("Rex", "Claude Code - Personal"), "")
+        self.assertEqual(name("Rex", "zsh ~/code - Personal"), "")
+        self.assertEqual(name("Google Chrome", "(3) Inbox - Audio playing"), "Inbox")
+        self.assertEqual(name("Google Chrome", "New Tab"), "")
+        page = "https://a.com/doc/1"
+        self.assertEqual(key("Google Chrome", "(3) Inbox", page + "?tab=2#x"), key("Zen", "Inbox", page))
+        self.assertNotEqual(key("Google Chrome", "Inbox", page), key("Google Chrome", "Inbox", "https://a.com/doc/2"))
+        self.assertEqual(key("Google Chrome", "", page), "")
+
+    def test_a_telling_word(self):
+        word = context.Resolver(PROJECTS, {}, {}, words={"business": ["ourco"], "work": ["acme", "SOC 2", "ac"]}).by_word
+        self.assertEqual(word("Zen", "Acme - Settings", ""), "work")
+        self.assertEqual(word("Zen", "Settings", "https://acme.example.com/x"), "work")
+        self.assertEqual(word("Zen", "AC top 10.xlsx", ""), "work")
+        self.assertIsNone(word("Zen", "Shoes", "https://shop.example.com/ac/shoes"))
+        self.assertEqual(word("Zen", "", "https://acme.example.com/x"), "work")
+        self.assertIsNone(word("Zen", "Acmeology", ""))
+        self.assertEqual(word("Zen", "Acme's Ourco pilot", ""), "business")
+
+    def test_sides(self):
+        key, page = context.item_key, "https://claude.ai/chat/1"
+        resolver = context.Resolver(
+            PROJECTS, {}, {"Fix the audit evidence": f"{HOME}/code/work/audit", "Ourco page": f"{HOME}/code/work"},
+            words={"business": ["ourco"], "work": ["acme"]},
+            moved={
+                key("Ghostty", "Fix the audit evidence"): "business",
+                key("Ghostty", "Acme trip"): "other",
+                key("Google Chrome", "A course", "https://youtube.com/watch"): "work",
+                key("Ghostty", "Lunch"): "nonsense",
+            },
+        )
+        cases = [
+            ("Google Chrome", "Acme plan", page, "site:claude.ai", "site:claude.ai@work"),
+            ("Google Chrome", "Hello", page, "site:claude.ai", "site:claude.ai"),
+            ("Google Chrome", "Acme advert", "https://youtube.com/watch", "youtube", "youtube"),
+            ("Google Chrome", "A course", "https://youtube.com/watch", "youtube", "youtube@work"),
+            ("Slack", "Ourco (Channel) - Acme - Slack", "", "app:slack", "app:slack"),
+            ("Ghostty", "Ourco roadmap", "", "app:ghostty", "app:ghostty@business"),
+            ("Ghostty", "Ourco page", "", "app:ghostty", "project:work"),
+            ("Ghostty", "Fix the audit evidence", "", "app:ghostty", "project:work-audit@business"),
+            ("Ghostty", "Acme trip", "", "app:ghostty", "app:ghostty@other"),
+            ("Ghostty", "Lunch", "", "app:ghostty", "app:ghostty"),
+        ]
+        spans = [
+            aw_usage.Span(start=index, end=index + 1, app=app, title=title, url=url, category=category)
+            for index, (app, title, url, category, _) in enumerate(cases)
+        ]
+        resolver.refine(spans)
+        self.assertEqual([s.category for s in spans], [case[-1] for case in cases])
+
+
 class TranscriptTests(unittest.TestCase):
     def test_reads_titles_and_folders(self):
         with tempfile.TemporaryDirectory() as tmp:

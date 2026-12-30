@@ -215,6 +215,7 @@ def gather(
     platform: str = "macos",
     device_name: str | None = None,
     tz_name: str | None = None,
+    private_titles: bool = False,
 ) -> dict:
     base = aw_url.rstrip("/")
     try:
@@ -304,6 +305,7 @@ def gather(
         day_end=day_end,
         aw_version=str(info.get("version") or ""),
         refine=refine,
+        private_titles=private_titles,
     )
 
 
