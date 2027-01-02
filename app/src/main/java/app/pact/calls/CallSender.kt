@@ -1,6 +1,11 @@
 package app.pact.calls
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import app.pact.BuildConfig
 import app.pact.helper.Helper
@@ -27,6 +32,7 @@ object CallSender {
     /** The Mac's listener takes at most 64 KB a request. */
     private const val PIECE = 48 * 1_024
     private const val LOG = 60 * 1_024
+    private const val AGAIN_MS = 10 * 60_000L
     private val worker = Executors.newSingleThreadExecutor()
     private val queued = AtomicBoolean()
 
@@ -36,10 +42,31 @@ object CallSender {
         val app = context.applicationContext
         worker.execute {
             queued.set(false)
+            // A sleeping phone would stop halfway.
+            val awake = app.getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pact:send-calls")
+            awake?.acquire(AGAIN_MS)
             runCatching { sendDeletions(app) }.onFailure { ModuleLog.log(app, CallWatch.MODULE, "not deleted on the Mac yet: ${it.message ?: it.javaClass.simpleName}") }
             runCatching { sendAll(app) }.onFailure { ModuleLog.log(app, CallWatch.MODULE, "not copied: ${it.message ?: it.javaClass.simpleName}") }
             runCatching { sendLogs(app) }
+            runCatching { again(app) }
+            runCatching { awake?.release() }
         }
+    }
+
+    /** The five-minute round stops while the phone sleeps. A work call still waiting wakes it for another try. */
+    private fun again(context: Context) {
+        val alarms = context.getSystemService(AlarmManager::class.java) ?: return
+        val due = PendingIntent.getBroadcast(
+            context, 4, Intent(context, CallReceiver::class.java).setAction(CallWatch.ACTION_SEND),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val waits = files(context).any { file ->
+            CallBook.stampOf(file.name)?.let { stamp -> CallBook.get(context, stamp).let { !it.sent && it.category == CallCategory.WORK.label && !skipped(it, file) } } == true
+        }
+        if (!waits) return alarms.cancel(due)
+        val at = SystemClock.elapsedRealtime() + AGAIN_MS
+        if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, due)
+        else alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, due)
     }
 
     /** Works out who the call was with, asks which folder they belong in if that is new, then sends it. */

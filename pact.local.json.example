@@ -4,6 +4,7 @@
   "phoneHostname": "",
   "macAlertUrl": "",
   "hubUrl": "",
+  "workNameWord": "",
   "ssh": "pact@pact-host",
   "activityRoot": "/var/lib/pact/activity",
   "remoteDir": "/var/lib/pact",

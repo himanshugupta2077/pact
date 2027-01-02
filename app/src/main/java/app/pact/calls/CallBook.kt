@@ -1,6 +1,7 @@
 package app.pact.calls
 
 import android.content.Context
+import app.pact.BuildConfig
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDateTime
@@ -97,11 +98,22 @@ object CallBook {
         who.trim().lowercase().takeIf { it.isNotEmpty() }?.let { "n:$it" },
     )
 
-    /** Work for a work app, else what was chosen for this person, else "". */
+    /** Work for a work app, else what was chosen for this person, else Work for someone from work or a group with one in it, else "". */
     fun categoryOf(context: Context, app: String, who: String, number: String): String {
         if (WORK_APPS.any { app.contains(it, ignoreCase = true) }) return CallCategory.WORK.label
         val saved = people(context)
-        return keys(who, number).firstNotNullOfOrNull { saved.getString(it, null) }.orEmpty()
+        return sorted(who, number, BuildConfig.WORK_NAME_WORD) { saved.getString(it, null) }
+    }
+
+    /**
+     * [saved] is what was chosen for a key, and comes first. Contacts from work can have [word] in their
+     * name ("Priya ACME"), unless they left ("Priya EX ACME"). Family in a group decides nothing.
+     */
+    internal fun sorted(who: String, number: String, word: String, saved: (String) -> String?): String {
+        keys(who, number).firstNotNullOfOrNull(saved)?.let { return it }
+        val work = CallCategory.WORK.label
+        fun named(one: String) = one.split(Regex("\\s+")).let { words -> word.isNotEmpty() && word in words && words.none { it.equals("ex", ignoreCase = true) } }
+        return if (Caller.listed(who).any { one -> keys(one, one).firstNotNullOfOrNull(saved)?.let { it == work } ?: named(one) }) work else ""
     }
 
     /** Remembers the person, and puts their calls that had no category in this one. */

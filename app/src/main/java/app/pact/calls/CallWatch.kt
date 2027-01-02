@@ -459,9 +459,10 @@ object CallWatch {
     const val ACTION_STOP = "app.pact.CALL_STOP"
     const val ACTION_DISCARD = "app.pact.CALL_DISCARD"
     const val ACTION_CATEGORY = "app.pact.CALL_CATEGORY"
+    const val ACTION_SEND = "app.pact.CALL_SEND"
 }
 
-/** Stop and Discard on the recording notification, and Family, Friends or Work after a call. */
+/** Stop and Discard on the recording notification, Family, Friends or Work after a call, and the alarm to send again. */
 class CallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
@@ -472,6 +473,8 @@ class CallReceiver : BroadcastReceiver() {
                 val (stamp, name) = intent.data?.schemeSpecificPart.orEmpty().split("/", limit = 2) + listOf("", "")
                 val category = CallCategory.entries.firstOrNull { it.name == name }
                 if (category != null && CallBook.stampOf(stamp) != null) CallWatch.answered(app, stamp, category)
+            } else if (action == CallWatch.ACTION_SEND) {
+                CallSender.kick(app)
             } else {
                 CallWatch.act(app, action)
             }

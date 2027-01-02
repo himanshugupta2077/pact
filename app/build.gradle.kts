@@ -39,6 +39,7 @@ android {
         buildConfigField("String", "SHIP_HOSTNAME", asBuildConfigString(pactLocalText(pactLocalValues, "phoneHostname")))
         buildConfigField("String", "MAC_ALERT_URL", asBuildConfigString(pactLocalText(pactLocalValues, "macAlertUrl")))
         buildConfigField("String", "HUB_URL", asBuildConfigString(pactLocalText(pactLocalValues, "hubUrl").trimEnd('/')))
+        buildConfigField("String", "WORK_NAME_WORD", asBuildConfigString(pactLocalText(pactLocalValues, "workNameWord")))
     }
 
     buildTypes {
